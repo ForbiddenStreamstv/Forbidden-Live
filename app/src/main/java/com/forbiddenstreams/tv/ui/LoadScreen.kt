@@ -66,111 +66,27 @@ object LoadScreen {
 @Composable
 fun LoadScreenHost() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // Nov 16 ("don't skip the wait, load everything beforehand"): the loading screen stays until the
-    // playlist is updated, the guide for your recent channels is in, Home's pictures are loaded and
-    // today's games are fetched. (Gives up after 90 s and opens with what it has.)
     LaunchedEffect(Unit) {
         val t0 = System.currentTimeMillis()
-        kotlinx.coroutines.withTimeoutOrNull(90_000) {
-            // 1. Playlist
-            LoadScreen.step = "Updating your playlist…"; LoadScreen.progress = 0.05f
-            while (Session.source == null) delay(100)
+        // Nov 28 ("just the IPTV playlist; make loading faster"): the loading screen only waits for your live
+        // channel list. No highlights, games, guides, pictures, movies or TV series are loaded here — those
+        // load when you open them. With a saved channel list it opens after at most 15 s and keeps updating
+        // in the background.
+        LoadScreen.step = "Updating your playlist…"; LoadScreen.progress = 0.08f
+        val creep = launch { while (LoadScreen.progress < 0.9f) { delay(250); LoadScreen.progress += (0.92f - LoadScreen.progress) * 0.06f } }
+        kotlinx.coroutines.withTimeoutOrNull(60_000) {
+            while (Session.source == null) delay(50)
             Session.refreshInBackground(context)
-            delay(200)
-            Session.awaitRefresh()
+            // The saved channel list is read from the box at the same time; give it a moment.
+            kotlinx.coroutines.withTimeoutOrNull(1_500) { while (Session.liveAll == null) delay(50) }
+            val hadSaved = Session.liveAll != null
+            kotlinx.coroutines.withTimeoutOrNull(if (hadSaved) 15_000L else 60_000L) { Session.awaitRefresh() }
             while (Session.liveAll == null && Session.liveError == null) delay(100)
-            LoadScreen.progress = 0.55f
-            // 2. Guide for the channels you watch
-            LoadScreen.step = "Loading the TV guide…"
-            val recent = com.forbiddenstreams.tv.data.Prefs(context).history.mapNotNull { Session.channelById(it) }.take(20)
-            kotlinx.coroutines.withTimeoutOrNull(12_000) {
-                kotlinx.coroutines.coroutineScope {
-                    recent.map { c -> async { try { Session.epg(c) } catch (e: Exception) { } } }.awaitAll()
-                }
-            }
-            LoadScreen.progress = 0.66f
-            // (Nov 21: Movies / TV Series removed — not loaded.)
-            LoadScreen.progress = 0.75f
-            // 3. Today's games (Home's live games, Sports)
-            LoadScreen.step = "Getting today's games…"
-            kotlinx.coroutines.withTimeoutOrNull(8_000) {
-                kotlinx.coroutines.coroutineScope {
-                    com.forbiddenstreams.tv.sports.SPORTS_ORDER.map { l ->
-                        async { try { com.forbiddenstreams.tv.sports.Espn.week(l, 0, 0) } catch (e: Exception) { } }
-                    }.awaitAll()
-                }
-            }
-            LoadScreen.progress = 0.8f
-            // 3b. Channels for today's games (live first, then the next ones), so the game pop-ups open instantly.
-            kotlinx.coroutines.withTimeoutOrNull(25_000) {
-                val now = System.currentTimeMillis()
-                val games = com.forbiddenstreams.tv.sports.SPORTS_ORDER.flatMap { l ->
-                    (try { com.forbiddenstreams.tv.sports.Espn.week(l, 0, 0) } catch (e: Exception) { emptyMap() }).values.flatten().map { l to it }
-                }.filter { (_, g) -> g.isLive || (!g.isFinal && g.start - now < 8 * 3_600_000L) }
-                    .sortedWith(compareBy({ if (it.second.isLive) 0 else 1 }, { it.second.start })).take(40)
-                val gate = kotlinx.coroutines.sync.Semaphore(4)
-                kotlinx.coroutines.coroutineScope {
-                    games.map { (l, g) ->
-                        async { gate.acquire(); try { GameChannelCache.prepare(l, g) } catch (e: Exception) { } finally { gate.release() } }
-                    }.awaitAll()
-                }
-            }
-            LoadScreen.progress = 0.82f
-            // 3b2. Nov 21: highlights first — the right video for every finished game of the last 2 days
-            // (favorite teams first), 4 at a time; waits up to 20 s, the rest keeps going in the background.
-            val hlJob = SportsPreload.scope.launch {
-                val fin = com.forbiddenstreams.tv.sports.SPORTS_ORDER.flatMap { l ->
-                    (try { com.forbiddenstreams.tv.sports.Espn.week(l, -2, 0) } catch (e: Exception) { emptyMap() }).values.flatten()
-                        .filter { highlightsOffered(it) }.map { l to it }
-                }.distinctBy { it.first.name + it.second.id }
-                    .sortedWith(compareBy({ if (com.forbiddenstreams.tv.sports.FavTeams.inGame(context, it.first, it.second)) 0 else 1 }, { -it.second.start }))
-                    .take(80)
-                val gate = kotlinx.coroutines.sync.Semaphore(4)
-                kotlinx.coroutines.coroutineScope {
-                    fin.map { (l, g) -> async { gate.acquire(); try { com.forbiddenstreams.tv.sports.HighlightFinder.find(l, g) } catch (e: Exception) { } finally { gate.release() } } }.awaitAll()
-                }
-            }
-            kotlinx.coroutines.withTimeoutOrNull(20_000) { hlJob.join() }
-            LoadScreen.progress = 0.84f
-            // 3c. Nov 17: replays and highlights for finished games (today and yesterday, favorite teams first) —
-            // the replay channels and the right highlight video are found now. Waits up to 20 s here; whatever
-            // isn't done keeps going in the background after Home opens.
-            val finishedJob = SportsPreload.scope.launch {
-                val sports = com.forbiddenstreams.tv.sports.SPORTS_ORDER
-                val finished = sports.flatMap { l ->
-                    (try { com.forbiddenstreams.tv.sports.Espn.week(l, -2, 0) } catch (e: Exception) { emptyMap() }).values.flatten()
-                        .filter { highlightsOffered(it) }.map { l to it }
-                }.distinctBy { it.first.name + it.second.id }
-                    .sortedWith(compareBy({ if (com.forbiddenstreams.tv.sports.FavTeams.inGame(context, it.first, it.second)) 0 else 1 }, { -it.second.start }))
-                    .take(60)
-                val gate = kotlinx.coroutines.sync.Semaphore(2)
-                kotlinx.coroutines.coroutineScope {
-                    finished.map { (l, g) ->
-                        async {
-                            gate.acquire()
-                            try {
-                                try { GameChannelCache.prepare(l, g) } catch (e: Exception) { }
-                                try { com.forbiddenstreams.tv.sports.HighlightFinder.find(l, g) } catch (e: Exception) { }
-                            } finally { gate.release() }
-                        }
-                    }.awaitAll()
-                }
-            }
-            kotlinx.coroutines.withTimeoutOrNull(20_000) { finishedJob.join() }
-            LoadScreen.progress = 0.88f
-            // 4. Home's pictures (Keep watching, channel logos)
-            LoadScreen.step = "Getting Home ready…"
-            val urls = (com.forbiddenstreams.tv.data.Recents.all(context).mapNotNull { it.image } + recent.mapNotNull { it.logo })
-                .distinct().take(40)
-            val loader = coil.Coil.imageLoader(context)
-            kotlinx.coroutines.withTimeoutOrNull(10_000) {
-                kotlinx.coroutines.coroutineScope {
-                    urls.map { u -> async { try { loader.execute(coil.request.ImageRequest.Builder(context).data(u).build()) } catch (e: Exception) { } } }.awaitAll()
-                }
-            }
+            creep.cancel()
             LoadScreen.progress = 1f
             LoadScreen.step = "Ready"
         }
+        creep.cancel()
         // Never shorter than 1.2 s so it doesn't just flash — and the intro video plays to its end first.
         val e = System.currentTimeMillis() - t0
         if (e < 1_200) delay(1_200 - e)

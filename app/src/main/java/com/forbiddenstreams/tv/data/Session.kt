@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -114,18 +115,27 @@ object Session {
         refreshJob = scope.launch {
             refreshing = true
             try {
+                // Nov 28 ("make loading faster"): categories and channels download at the same time, and the
+                // refresh counts as done as soon as the channels are in. Saving the list and the big guide
+                // downloads (earlier days' shows, your EPG sources) carry on in the background afterwards.
                 val (cats, all) = withContext(Dispatchers.Default) {
                     src.clearCache()
-                    // A channel listed twice breaks the lists (crash while scrolling): keep the first.
-                    src.liveCategories().distinctBy { it.id } to src.allLiveChannels().distinctBy { it.id }
+                    kotlinx.coroutines.coroutineScope {
+                        val c = async { src.liveCategories().distinctBy { it.id } }
+                        // A channel listed twice breaks the lists (crash while scrolling): keep the first.
+                        val a = async { src.allLiveChannels().distinctBy { it.id } }
+                        c.await() to a.await()
+                    }
                 }
                 liveCats = cats
                 liveAll = all
                 liveError = null
                 epgCache.clear()
-                withContext(Dispatchers.IO) { save(context, cats, all) }
-                importPastGuide(context)
-                loadEpgSources(context)
+                scope.launch {
+                    try { withContext(Dispatchers.IO) { save(context, cats, all) } } catch (e: Exception) { }
+                    importPastGuide(context)
+                    loadEpgSources(context)
+                }
             } catch (e: Exception) {
                 if (liveAll == null) liveError = e.message ?: "Couldn't load channels"
             } finally {
