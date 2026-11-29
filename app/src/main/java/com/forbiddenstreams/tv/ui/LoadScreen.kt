@@ -68,8 +68,8 @@ fun LoadScreenHost() {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
         val t0 = System.currentTimeMillis()
-        // Nov 28 ("just the IPTV playlist; make loading faster"): the loading screen only waits for your live
-        // channel list. No highlights, games, guides, pictures, movies or TV series are loaded here — those
+        // Nov 28 ("just the IPTV playlist; make loading faster"): the loading screen waits for your live
+        // channel list, then up to 6 s for today's sports channels. No highlights, games, guides, pictures, movies or TV series are loaded here — those
         // load when you open them. With a saved channel list it opens after at most 15 s and keeps updating
         // in the background.
         LoadScreen.step = "Updating your playlist…"; LoadScreen.progress = 0.08f
@@ -82,6 +82,26 @@ fun LoadScreenHost() {
             val hadSaved = Session.liveAll != null
             kotlinx.coroutines.withTimeoutOrNull(if (hadSaved) 15_000L else 60_000L) { Session.awaitRefresh() }
             while (Session.liveAll == null && Session.liveError == null) delay(100)
+            // Nov 28: the sports channels for today's games (live first, then the next ones) — found now so
+            // the game pop-ups open straight away. Kept quick: the screen waits at most 6 s for this; anything
+            // not finished keeps going in the background after Home opens.
+            LoadScreen.step = "Getting the sports channels…"
+            val sportsJob = SportsPreload.scope.launch {
+                val now = System.currentTimeMillis()
+                val games = kotlinx.coroutines.coroutineScope {
+                    com.forbiddenstreams.tv.sports.SPORTS_ORDER.map { l ->
+                        async { (try { com.forbiddenstreams.tv.sports.Espn.week(l, 0, 0) } catch (e: Exception) { emptyMap() }).values.flatten().map { l to it } }
+                    }.awaitAll().flatten()
+                }.filter { (_, g) -> g.isLive || (!g.isFinal && g.start - now < 6 * 3_600_000L) }
+                    .sortedWith(compareBy({ if (com.forbiddenstreams.tv.sports.FavTeams.inGame(context, it.first, it.second)) 0 else 1 },
+                        { if (it.second.isLive) 0 else 1 }, { it.second.start }))
+                    .take(40)
+                val gate = kotlinx.coroutines.sync.Semaphore(6)
+                kotlinx.coroutines.coroutineScope {
+                    games.map { (l, g) -> async { gate.acquire(); try { GameChannelCache.prepare(l, g) } catch (e: Exception) { } finally { gate.release() } } }.awaitAll()
+                }
+            }
+            if (Session.liveAll != null) kotlinx.coroutines.withTimeoutOrNull(6_000) { sportsJob.join() }
             creep.cancel()
             LoadScreen.progress = 1f
             LoadScreen.step = "Ready"
