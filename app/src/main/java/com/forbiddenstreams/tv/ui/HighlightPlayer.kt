@@ -101,6 +101,14 @@ fun HighlightPlayerHost() {
 
 class HighlightActivity : androidx.activity.ComponentActivity() {
     private var web: WebView? = null
+    private var root: android.widget.FrameLayout? = null
+    // Dec 1 ("YouTube plug-in player"): the YouTube player plug-in (android-youtube-player) plays recaps first;
+    // the YouTube TV page (TizenTube-style) is only the fallback if the plug-in can't play a video.
+    private var ytView: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView? = null
+    private var yt: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer? = null
+    private var ytPlaying = false
+    private var ytSec = 0f
+    private var usingWeb = false
     private var hint: android.widget.TextView? = null
     private var cover: android.view.View? = null
     private val tries = ArrayList<String>()
@@ -155,19 +163,13 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
         })();
     """.trimIndent())
 
-    private fun openInYouTube(id: String) {
-        tryStart(this, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("vnd.youtube:$id"))) ||
-            tryStart(this, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$id")))
-    }
-
+    /** Fallback: the YouTube TV page player (TizenTube-style), created only when the plug-in can't play. */
     @SuppressLint("SetJavaScriptEnabled")
-    override fun onCreate(savedInstanceState: android.os.Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val id = intent.getStringExtra("id") ?: run { finish(); return }
-        val title = intent.getStringExtra("title") ?: ""
-        tries.clear(); tries.addAll(intent.getStringArrayExtra("backups").orEmpty())
-        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLACK) }
+    private fun useWebPlayer(id: String) {
+        usingWeb = true
+        try { yt?.pause() } catch (e: Exception) { }
+        ytView?.visibility = android.view.View.GONE
+        val root = root ?: return
         val w = WebView(this).apply {
             isFocusable = false
             isFocusableInTouchMode = false
@@ -209,7 +211,57 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
         if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w, AD_STRIP, setOf("https://www.youtube.com")) } catch (e: Exception) { }
         }
-        root.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
+        root.addView(w, 0, android.widget.FrameLayout.LayoutParams(-1, -1))
+        web = w
+        load(id)
+    }
+
+    private fun openInYouTube(id: String) {
+        tryStart(this, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("vnd.youtube:$id"))) ||
+            tryStart(this, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$id")))
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val id = intent.getStringExtra("id") ?: run { finish(); return }
+        val title = intent.getStringExtra("title") ?: ""
+        tries.clear(); tries.addAll(intent.getStringArrayExtra("backups").orEmpty())
+        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLACK) }
+        this.root = root
+        // The YouTube player plug-in, full screen.
+        val pv = com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView(this).apply {
+            enableAutomaticInitialization = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+        }
+        lifecycle.addObserver(pv)
+        ytView = pv
+        root.addView(pv, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val opts = com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions.Builder(this)
+            .controls(1).rel(0).ivLoadPolicy(3).ccLoadPolicy(0).fullscreen(0).build()
+        pv.initialize(object : com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {
+            override fun onReady(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer) {
+                yt = youTubePlayer
+                if (!usingWeb) { currentId = id; youTubePlayer.loadVideo(id, 0f) }
+            }
+            override fun onStateChange(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer,
+                                       state: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState) {
+                if (usingWeb) return
+                ytPlaying = state == com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.PLAYING
+                if (ytPlaying) { playing = true; cover?.visibility = android.view.View.GONE }
+                if (state == com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.ENDED) finish()
+            }
+            override fun onCurrentSecond(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer, second: Float) { ytSec = second }
+            override fun onError(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer,
+                                 error: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerError) {
+                if (usingWeb || failed) return
+                // Not allowed in other apps / unavailable: the next match for this game, else the YouTube TV page.
+                val next = tries.removeFirstOrNull()
+                if (next != null) { currentId = next; youTubePlayer.loadVideo(next, 0f) } else useWebPlayer(currentId)
+            }
+        }, true, opts)
         val d = resources.displayMetrics.density
         hint = android.widget.TextView(this).apply {
             text = "▶ HIGHLIGHTS   $title     OK pause · ◀ ▶ ${AppSettings.skipSec}s · BACK close"
@@ -239,19 +291,19 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
         cover = c
         hint?.bringToFront()
         // Still not playing after 12 s (autoplay blocked on some boxes): show the video so OK can start it.
-        handler.postDelayed({ if (cover?.visibility == android.view.View.VISIBLE) hook() }, 6_000)
+        handler.postDelayed({ if (cover?.visibility == android.view.View.VISIBLE) { if (usingWeb) hook() else yt?.play() } }, 6_000)
         handler.postDelayed({ cover?.visibility = android.view.View.GONE }, 12_000)
         setContentView(root)
-        web = w
         val screenW = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels).let {
             (if (android.os.Build.VERSION.SDK_INT >= 23) windowManager.defaultDisplay.mode.physicalWidth else it).coerceAtLeast(it)
         }
         vq = if (screenW >= 3000) "hd2160" else if (screenW >= 1700) "hd1080" else "hd720"
-        load(id)
+        currentId = id
         // Watchdog: not playing after 25 s → the next match for this game, then the YouTube app.
         handler.postDelayed(object : Runnable {
             override fun run() {
                 if (playing || failed || isFinishing) return
+                if (!usingWeb) { useWebPlayer(currentId); handler.postDelayed(this, 25_000); return }
                 val next = tries.removeFirstOrNull()
                 if (next != null) { load(next); handler.postDelayed(this, 25_000) }
                 else { failed = true; toast(this@HighlightActivity, "This video can't play here — opening YouTube"); openInYouTube(currentId); finish() }
@@ -266,14 +318,21 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
             when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
                 android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    if (event.repeatCount == 0) js("(function(){var v=window.v||document.querySelector('video');if(v){v.paused?v.play():v.pause();}})()")
+                    if (event.repeatCount == 0) {
+                        if (!usingWeb) yt?.let { if (ytPlaying) it.pause() else it.play() }
+                        else js("(function(){var v=window.v||document.querySelector('video');if(v){v.paused?v.play():v.pause();}})()")
+                    }
                     showHint(); return true
                 }
                 android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                    js("(function(){var v=window.v||document.querySelector('video');if(v){v.currentTime=Math.max(0,v.currentTime-$skip);}})()"); showHint(); return true
+                    if (!usingWeb) yt?.seekTo((ytSec - skip).coerceAtLeast(0f))
+                    else js("(function(){var v=window.v||document.querySelector('video');if(v){v.currentTime=Math.max(0,v.currentTime-$skip);}})()")
+                    showHint(); return true
                 }
                 android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                    js("(function(){var v=window.v||document.querySelector('video');if(v){v.currentTime=v.currentTime+$skip;}})()"); showHint(); return true
+                    if (!usingWeb) yt?.seekTo(ytSec + skip)
+                    else js("(function(){var v=window.v||document.querySelector('video');if(v){v.currentTime=v.currentTime+$skip;}})()")
+                    showHint(); return true
                 }
                 android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { showHint(); return true }
             }
@@ -286,6 +345,7 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         try { web?.destroy() } catch (e: Exception) { }
+        try { ytView?.release() } catch (e: Exception) { }
         web = null
         super.onDestroy()
     }
