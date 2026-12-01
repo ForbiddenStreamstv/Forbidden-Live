@@ -89,7 +89,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
 
     Row(Modifier.fillMaxSize().padding(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.logo), contentDescription = "Forbidden Live", modifier = Modifier.size(440.dp))
+            Image(painterResource(R.drawable.login_logo), contentDescription = "Forbidden Live", modifier = Modifier.size(440.dp))
         }
         Column(
             Modifier.width(560.dp).verticalScroll(rememberScrollState()),
