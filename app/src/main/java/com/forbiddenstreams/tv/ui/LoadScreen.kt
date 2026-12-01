@@ -144,7 +144,7 @@ private fun RetroLoading() {
         Box(Modifier.fillMaxSize().alpha(flicker.value)) {
             // (Nov 21: mascot removed at the user's request.)
             // Forbidden Streams TV — above LOADING, same green.
-            Text("FORBIDDEN STREAMS TV", color = lime, fontSize = sp(0.064f), fontWeight = FontWeight.Bold, fontFamily = mono,
+            Text("FORBIDDEN LIVE", color = lime, fontSize = sp(0.064f), fontWeight = FontWeight.Bold, fontFamily = mono,
                 letterSpacing = sp(0.004f), style = glow, maxLines = 1,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = h * 0.455f))
             // LOADING + dots one by one (padded so the word doesn't move).

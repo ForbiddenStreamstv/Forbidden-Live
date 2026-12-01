@@ -150,7 +150,7 @@ class RecordingService : Service() {
         Alarms.createChannels(this)
         val n = NotificationCompat.Builder(this, Alarms.CHANNEL_RECORDINGS)
             .setSmallIcon(R.drawable.ic_stat_tv)
-            .setContentTitle("Forbidden Streams is recording")
+            .setContentTitle("Forbidden Live is recording")
             .setOngoing(true)
             .build()
         ServiceCompat.startForeground(

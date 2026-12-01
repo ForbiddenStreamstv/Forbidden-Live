@@ -1,4 +1,4 @@
-# Forbidden Streams TV
+# Forbidden Live
 
 IPTV player for Android TV boxes (Android 5.0+), black and green theme, laid out like Heat Live.
 
@@ -14,7 +14,7 @@ IPTV player for Android TV boxes (Android 5.0+), black and green theme, laid out
 
 ## Build the APK
 GitHub builds the APK on every push and publishes it as a new release. The newest one is always at:
-`https://github.com/jaytatro/ForbiddenStreamsTV/releases/latest/download/ForbiddenStreamsTV.apk`
+`https://github.com/jaytatro/ForbiddenStreamsTV/releases/latest/download/ForbiddenLive.apk`
 
 Option 2 — Android Studio: open the folder, then Build › Build APK(s).
 

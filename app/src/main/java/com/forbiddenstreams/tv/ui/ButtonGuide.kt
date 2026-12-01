@@ -85,7 +85,7 @@ fun guidePages(): List<GuidePage> {
     val hold = "${ButtonPrefs.holdMs / 1000} s"
     return listOf(
         GuidePage(
-            "Welcome to Forbidden Streams TV",
+            "Welcome to Forbidden Live",
             listOf(
                 "▲ ▼ ◀ ▶" to "Move around",
                 "OK" to "Pick / open",

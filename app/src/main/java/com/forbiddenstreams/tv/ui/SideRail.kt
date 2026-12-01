@@ -83,7 +83,7 @@ fun SideRail(tab: Int, reqs: List<FocusRequester>, onTab: (Int) -> Unit, onEnter
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text("Forbidden", color = FS.Green, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1)
-                        Text("Streams TV", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("Live", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }

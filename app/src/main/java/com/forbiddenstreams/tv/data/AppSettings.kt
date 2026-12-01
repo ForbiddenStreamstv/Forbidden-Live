@@ -124,7 +124,7 @@ object AppSettings {
     /** How long the game alert stays on screen, seconds (0 = until closed). */
     val favAlertStaySec get() = i("fav_alert_stay", 60)
     /** Where game highlights play: "Forbidden Streams" (inside the app) · "TizenTube" · "YouTube app". */
-    val highlightsIn get() = s("highlights_in", "Forbidden Streams")
+    val highlightsIn get() = s("highlights_in", "Forbidden Live").replace("Forbidden Streams", "Forbidden Live")
 
     /** Parental: the code was entered this session (when "Until the app closes"). */
     @Volatile var pinUnlocked = false

@@ -132,7 +132,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val n = NotificationCompat.Builder(context, Alarms.CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_tv)
             .setContentTitle("Starting now: $title")
-            .setContentText("On $channel. Open Forbidden Streams to watch.")
+            .setContentText("On $channel. Open Forbidden Live to watch.")
             .setContentIntent(open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

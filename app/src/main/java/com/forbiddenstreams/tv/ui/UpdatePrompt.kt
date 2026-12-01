@@ -78,7 +78,7 @@ fun UpdatePrompt() {
 
     fun install(f: File) {
         if (!Updater.canInstall(context)) {
-            toast(context, "Turn on \"Allow from this source\" for Forbidden Streams, then press BACK and Install")
+            toast(context, "Turn on \"Allow from this source\" for Forbidden Live, then press BACK and Install")
             Updater.openInstallPermission(context)
         } else {
             Updater.install(context, f)
@@ -115,7 +115,7 @@ fun UpdatePrompt() {
         else -> ChoiceDialog(
             title = "Update available",
             subtitle = (error?.let { "$it\n" } ?: "") +
-                "A new version of Forbidden Streams TV is ready. Update now?",
+                "A new version of Forbidden Live is ready. Update now?",
             options = listOf(
                 "⬇  Update now" to {
                     error = null

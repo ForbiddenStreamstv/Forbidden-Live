@@ -111,7 +111,7 @@ fun MenuScreen(section: Int) {
                         null -> InfoLine("Status", "Not signed in")
                     }
                     Spacer(Modifier.height(16.dp))
-                    Text("Forbidden Streams TV · plug in the revolution", color = FS.TextDim, fontSize = 15.sp)
+                    Text("Forbidden Live · plug in the revolution", color = FS.TextDim, fontSize = 15.sp)
                     // Last crash (if any), so it can be photographed and sent for fixing.
                     val crash = remember { java.io.File(context.filesDir, "last_crash.txt").takeIf { it.exists() }?.readText() }
                     if (crash != null) {

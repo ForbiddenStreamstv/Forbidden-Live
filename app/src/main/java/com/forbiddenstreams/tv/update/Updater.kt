@@ -54,7 +54,7 @@ object Updater {
 
     /** Downloads the APK; [progress] gets 0..100 (or -1 when the size is unknown). */
     suspend fun download(context: Context, u: AppUpdate, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
-        val out = File(dir(context), "ForbiddenStreamsTV-${u.build}.apk")
+        val out = File(dir(context), "ForbiddenLive-${u.build}.apk")
         dir(context).listFiles()?.forEach { if (it != out) it.delete() }
         Http.client.newCall(Request.Builder().url(u.url).header("User-Agent", "ForbiddenStreamsTV").build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("Download failed (HTTP ${r.code})")

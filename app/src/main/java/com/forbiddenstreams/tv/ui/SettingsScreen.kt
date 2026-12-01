@@ -87,7 +87,7 @@ private val SUB_TITLES = mapOf("search" to "Search", "reminders" to "Reminders",
 
 /** User-Agents the provider can be asked with (Settings › General › User-Agent). */
 private val USER_AGENTS = listOf(
-    "Forbidden Streams" to Http.DEFAULT_USER_AGENT,
+    "Forbidden Live" to Http.DEFAULT_USER_AGENT,
     "TiviMate" to "TiviMate/5.1.0 (Android 12)",
     "IPTV Smarters Pro" to "IPTVSmartersPro",
     "VLC" to "VLC/3.0.20 LibVLC/3.0.20",
@@ -302,7 +302,7 @@ fun SettingsScreen(
                 },
                 SRow.Value("Play game highlights in", S.highlightsIn) {
                     val tt = Highlights.tizenTube(context) != null
-                    pick("Play game highlights in", listOf("Forbidden Streams", "TizenTube" + if (tt) "" else " (not installed)", "YouTube app")) {
+                    pick("Play game highlights in", listOf("Forbidden Live", "TizenTube" + if (tt) "" else " (not installed)", "YouTube app")) {
                         S.set("highlights_in", it.removeSuffix(" (not installed)"))
                     }
                 },
@@ -385,7 +385,7 @@ fun SettingsScreen(
                 Text("⚙ CONTROL CENTER", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp,
                     modifier = Modifier.background(FS.Green, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp))
                 Spacer(Modifier.width(14.dp))
-                Text("Forbidden Streams TV", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Forbidden Live", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(14.dp))
                 Text(acct?.let { serviceLine(it) } ?: "", color = FS.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))

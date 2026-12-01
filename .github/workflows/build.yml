@@ -23,21 +23,21 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew assembleRelease --stacktrace 2>&1 | tee build.log
-          cp app/build/outputs/apk/release/app-release.apk ForbiddenStreamsTV.apk
+          cp app/build/outputs/apk/release/app-release.apk ForbiddenLive.apk && cp ForbiddenLive.apk ForbiddenStreamsTV.apk
       - name: Report compile errors
         if: failure()
         run: |
           grep -E "^e: |error:|What went wrong" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
       - uses: actions/upload-artifact@v4
         with:
-          name: ForbiddenStreamsTV
-          path: ForbiddenStreamsTV.apk
+          name: ForbiddenLive
+          path: ForbiddenLive.apk
       - name: Publish as "latest" release (direct download link)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="build-${{ github.run_number }}"
-          if ! out=$(gh release create "$TAG" ForbiddenStreamsTV.apk --latest --title "Forbidden Streams TV (build ${{ github.run_number }})" --notes "Install on your Android TV box with the Downloader app: https://github.com/${{ github.repository }}/releases/latest/download/ForbiddenStreamsTV.apk" 2>&1); then
+          if ! out=$(gh release create "$TAG" ForbiddenLive.apk ForbiddenStreamsTV.apk --latest --title "Forbidden Live (build ${{ github.run_number }})" --notes "Install on your Android TV box with the Downloader app: https://github.com/${{ github.repository }}/releases/latest/download/ForbiddenLive.apk" 2>&1); then
             echo "::error::release failed: $out"
             exit 1
           fi
