@@ -108,6 +108,18 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
     private var yt: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer? = null
     private var ytPlaying = false
     private var ytSec = 0f
+    private var ytDur = 0f
+    @Volatile private var done = false
+
+    /** Dec 1 ("when the highlight is done go back to the sports screen, don't replay"). */
+    private fun finishDone() {
+        if (done) return
+        done = true
+        try { yt?.pause() } catch (e: Exception) { }
+        js("(function(){var v=document.querySelector('video');if(v){v.pause();}})()")
+        handler.removeCallbacksAndMessages(null)
+        finish()
+    }
     private var usingWeb = false
     private var hint: android.widget.TextView? = null
     private var cover: android.view.View? = null
@@ -153,6 +165,7 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
               v.__fs=1;
               v.addEventListener('playing',function(){ FS.onPlaying(); });
               v.addEventListener('ended',function(){ FS.onEnded(); });
+              v.addEventListener('timeupdate',function(){ if(v.duration>5 && v.currentTime>=v.duration-0.8){ v.pause(); FS.onEnded(); } });
               v.addEventListener('error',function(){ FS.onError(5); });
             }
             v.muted=false; v.volume=1;
@@ -203,7 +216,7 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
                         openInYouTube(currentId); finish()
                     }
                 }
-                @JavascriptInterface fun onEnded() { post { finish() } }
+                @JavascriptInterface fun onEnded() { post { finishDone() } }
                 // The video is playing: take the teams screen away.
                 @JavascriptInterface fun onPlaying() { post { playing = true; cover?.visibility = android.view.View.GONE } }
             }, "FS")
@@ -251,9 +264,14 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
                 if (usingWeb) return
                 ytPlaying = state == com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.PLAYING
                 if (ytPlaying) { playing = true; cover?.visibility = android.view.View.GONE }
-                if (state == com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.ENDED) finish()
+                if (state == com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.ENDED) finishDone()
             }
-            override fun onCurrentSecond(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer, second: Float) { ytSec = second }
+            override fun onCurrentSecond(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer, second: Float) {
+                ytSec = second
+                // Some players loop or jump to a related video instead of reporting "ended": stop right at the end.
+                if (!usingWeb && ytDur > 5f && second >= ytDur - 0.8f) finishDone()
+            }
+            override fun onVideoDuration(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer, duration: Float) { ytDur = duration }
             override fun onError(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer,
                                  error: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerError) {
                 if (usingWeb || failed) return
@@ -291,7 +309,7 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
         cover = c
         hint?.bringToFront()
         // Still not playing after 12 s (autoplay blocked on some boxes): show the video so OK can start it.
-        handler.postDelayed({ if (cover?.visibility == android.view.View.VISIBLE) { if (usingWeb) hook() else yt?.play() } }, 6_000)
+        handler.postDelayed({ if (!done && cover?.visibility == android.view.View.VISIBLE) { if (usingWeb) hook() else yt?.play() } }, 6_000)
         handler.postDelayed({ cover?.visibility = android.view.View.GONE }, 12_000)
         setContentView(root)
         val screenW = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels).let {
