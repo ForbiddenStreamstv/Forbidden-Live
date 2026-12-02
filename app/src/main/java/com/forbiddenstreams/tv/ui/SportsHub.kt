@@ -505,7 +505,7 @@ private fun TeamLine(t: Team, g: Game, l: League) {
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (g.isLive || g.isFinal) Text(t.score ?: "0", color = if (lost) FS.TextDim else if (g.isLive) Led else Color.White,
             fontSize = 20.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-        else if (com.forbiddenstreams.tv.data.AppSettings.showOdds) g.odds?.let { o ->
+        else if ((com.forbiddenstreams.tv.data.AppSettings.version >= 0 && com.forbiddenstreams.tv.data.AppSettings.showOdds)) g.odds?.let { o ->
             val home = t === g.home
             val sp = if (home) o.homeSpread else o.awaySpread
             val fav = o.homeFav == home
@@ -626,7 +626,7 @@ private fun Jumbotron(l: League, g: Game, fav: Boolean) {
                 }
                 JumboTeam(g.home, "HOME", g, l, Modifier.weight(1f))
             }
-            if (com.forbiddenstreams.tv.data.AppSettings.showOdds) {
+            if ((com.forbiddenstreams.tv.data.AppSettings.version >= 0 && com.forbiddenstreams.tv.data.AppSettings.showOdds)) {
                 // Dec 1: live games keep their lines — the in-game line, refreshed every 30 s.
                 val liveO by produceState(if (g.isLive) com.forbiddenstreams.tv.sports.OddsMemory.live[g.id] else null, g.id, g.isLive) {
                     if (!g.isLive) return@produceState
