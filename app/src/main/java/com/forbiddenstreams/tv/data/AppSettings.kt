@@ -119,6 +119,8 @@ object AppSettings {
 
     // ---- Other › Sports ----
     val favGameAlerts get() = b("fav_alerts", true)
+    /** Dec 1: betting lines (spread, over/under, moneyline) on the Sports tab. */
+    val showOdds get() = b("show_odds", true)
     /** Minutes before a favorite team's game the pop-up comes up (1–5). */
     val favAlertMin get() = i("fav_alert_min", 1)
     /** How long the game alert stays on screen, seconds (0 = until closed). */

@@ -293,6 +293,7 @@ fun SettingsScreen(
             "sports" -> listOf(
                 SRow.Action("Favorite teams", "Their games go first · alerts before they start") { onFavTeams() },
                 t("fav_alerts", "Alert before a favorite team's game", S.favGameAlerts),
+                t("show_odds", "Show betting lines", S.showOdds, "Spread · over/under · moneyline on the Sports tab"),
                 SRow.Value("Alert pop-up time", "${S.favAlertMin} minute${if (S.favAlertMin == 1) "" else "s"} before") {
                     pick("Alert pop-up time", (1..5).map { "$it minute${if (it == 1) "" else "s"} before" }) { S.set("fav_alert_min", it.take(1).toInt()) }
                 },

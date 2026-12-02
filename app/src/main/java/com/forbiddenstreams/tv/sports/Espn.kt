@@ -63,6 +63,19 @@ data class Team(
     val altColor: String? = null,
 )
 
+/** Betting line (Dec 1). Spreads like "-3.5" / "+3.5" / "PK"; moneylines like "-175" / "+150"; total like "47.5". */
+data class Odds(
+    val provider: String,
+    val details: String,
+    val total: String?,
+    val awaySpread: String?,
+    val homeSpread: String?,
+    val awayML: String?,
+    val homeML: String?,
+    /** true = home team favored, false = away, null = even / unknown. */
+    val homeFav: Boolean?,
+)
+
 data class Game(
     val id: String,
     val start: Long,
@@ -73,6 +86,8 @@ data class Game(
     val away: Team,
     val venue: String?,
     val networks: List<String>,
+    /** Dec 1: the betting line from ESPN's scoreboard (spread, total, moneyline), when it has one. */
+    val odds: Odds? = null,
 ) {
     val isLive get() = state == "in"
     val isFinal get() = state == "post"
@@ -206,7 +221,57 @@ object Espn {
             away = away ?: return null,
             venue = venue,
             networks = networks.toList(),
+            odds = try { parseOdds(comp, home!!, away!!) } catch (e: Exception) { null },
         )
+    }
+
+    private fun num(x: Any?): Double? = when (x) {
+        is Number -> x.toDouble()
+        is String -> x.trim().removePrefix("o").removePrefix("u").removePrefix("O").removePrefix("U").replace("+", "").toDoubleOrNull()
+        else -> null
+    }
+    private fun fmtLine(d: Double): String = when {
+        d == 0.0 -> "PK"
+        d == Math.floor(d) -> (if (d > 0) "+" else "") + d.toLong()
+        else -> (if (d > 0) "+" else "") + d
+    }
+    private fun fmtML(d: Double): String = (if (d > 0) "+" else "") + d.toLong()
+    private fun fmtTotal(d: Double): String = if (d == Math.floor(d)) d.toLong().toString() else d.toString()
+
+    /** ESPN's odds: the classic fields (details "KC -3.5", overUnder, moneyLine) and the newer close/open blocks. */
+    private fun parseOdds(comp: JSONObject, home: Team, away: Team): Odds? {
+        val arr = comp.optJSONArray("odds") ?: return null
+        val o = arr.optJSONObject(0) ?: return null
+        val provider = o.optJSONObject("provider")?.str("name") ?: "ESPN BET"
+        val details = o.str("details").orEmpty()
+        fun closeOf(block: String, side: String, key: String): Any? =
+            o.optJSONObject(block)?.optJSONObject(side)?.let { s -> (s.optJSONObject("close") ?: s.optJSONObject("open"))?.opt(key) }
+        // Total
+        val total = num(o.opt("overUnder")) ?: num(closeOf("total", "over", "line"))
+        // Moneylines
+        val homeML = num(o.optJSONObject("homeTeamOdds")?.opt("moneyLine")) ?: num(closeOf("moneyline", "home", "odds"))
+        val awayML = num(o.optJSONObject("awayTeamOdds")?.opt("moneyLine")) ?: num(closeOf("moneyline", "away", "odds"))
+        // Spreads: from the point-spread block, else from "details" ("KC -3.5" / "EVEN").
+        var homeSp = num(closeOf("pointSpread", "home", "line"))
+        var awaySp = num(closeOf("pointSpread", "away", "line"))
+        if (homeSp == null || awaySp == null) {
+            val m = Regex("^([A-Za-z0-9&.' ]+?)\\s+([-+]?\\d+(?:\\.\\d+)?)$").find(details.trim())
+            if (details.trim().equals("EVEN", true) || details.trim().equals("PK", true)) { homeSp = 0.0; awaySp = 0.0 }
+            else if (m != null) {
+                val who = m.groupValues[1].trim(); val line = m.groupValues[2].toDouble()
+                val isHome = who.equals(home.abbreviation, true) || who.equals(home.nickname, true) || who.equals(home.displayName, true)
+                val isAway = who.equals(away.abbreviation, true) || who.equals(away.nickname, true) || who.equals(away.displayName, true)
+                if (isHome) { homeSp = line; awaySp = -line } else if (isAway) { awaySp = line; homeSp = -line }
+            } else num(o.opt("spread"))?.let { sp -> homeSp = sp; awaySp = -sp }
+        }
+        if (total == null && homeSp == null && homeML == null && details.isBlank()) return null
+        val homeFav = when {
+            homeSp != null && homeSp != 0.0 -> homeSp!! < 0
+            homeML != null && awayML != null && homeML != awayML -> homeML < awayML
+            else -> null
+        }
+        return Odds(provider, details, total?.let { fmtTotal(it) }, awaySp?.let { fmtLine(it) }, homeSp?.let { fmtLine(it) },
+            awayML?.let { fmtML(it) }, homeML?.let { fmtML(it) }, homeFav)
     }
 
     private val formats = listOf("yyyy-MM-dd'T'HH:mm'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")

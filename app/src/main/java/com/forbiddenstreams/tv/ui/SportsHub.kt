@@ -505,6 +505,12 @@ private fun TeamLine(t: Team, g: Game, l: League) {
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (g.isLive || g.isFinal) Text(t.score ?: "0", color = if (lost) FS.TextDim else if (g.isLive) Led else Color.White,
             fontSize = 20.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+        else if (com.forbiddenstreams.tv.data.AppSettings.showOdds) g.odds?.let { o ->
+            val home = t === g.home
+            val sp = if (home) o.homeSpread else o.awaySpread
+            val fav = o.homeFav == home
+            if (sp != null) Text(sp, color = if (fav) Gold else FS.TextDim, fontSize = 15.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+        }
     }
 }
 
@@ -620,6 +626,7 @@ private fun Jumbotron(l: League, g: Game, fav: Boolean) {
                 }
                 JumboTeam(g.home, "HOME", g, l, Modifier.weight(1f))
             }
+            if (com.forbiddenstreams.tv.data.AppSettings.showOdds) g.odds?.let { o -> OddsBoard(g, o) }
             // Info strip: networks, venue, and what OK does
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -677,5 +684,42 @@ private fun JumboEmpty(l: League, loading: Boolean) {
                 style = TextStyle(shadow = Shadow(Led.copy(alpha = 0.9f), Offset.Zero, 26f)))
             Text(if (loading) "Getting the ${l.label} scoreboard" else "Pick another day or another sport", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
         }
+    }
+}
+
+
+/** Dec 1: the betting lines on the jumbotron — spread, over/under and moneyline for each side. */
+@Composable
+private fun OddsBoard(g: Game, o: com.forbiddenstreams.tv.sports.Odds) {
+    val mono = remember { FontFamily(Font(R.font.share_tech_mono)) }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).background(Color(0xB3000000), RoundedCornerShape(14.dp))
+            .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.width(92.dp)) {
+            Text("LINES", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+            Text(o.provider, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        @Composable
+        fun cell(label: String, away: String?, home: String?, favHome: Boolean?, modifier: Modifier) {
+            Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${g.away.abbreviation} ", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(away ?: "—", color = if (favHome == false) Gold else Color.White, fontSize = 19.sp, fontFamily = mono)
+                    Text("   ${g.home.abbreviation} ", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(home ?: "—", color = if (favHome == true) Gold else Color.White, fontSize = 19.sp, fontFamily = mono)
+                }
+            }
+        }
+        if (o.awaySpread != null || o.homeSpread != null) cell("SPREAD", o.awaySpread, o.homeSpread, o.homeFav, Modifier.weight(1f))
+        if (o.total != null) Column(Modifier.weight(0.6f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("OVER / UNDER", color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Text(o.total, color = Led, fontSize = 21.sp, fontFamily = mono)
+        }
+        if (o.awayML != null || o.homeML != null) cell("MONEYLINE", o.awayML, o.homeML, o.homeFav, Modifier.weight(1f))
+        if (o.awaySpread == null && o.homeSpread == null && o.total == null && o.awayML == null && o.homeML == null)
+            Text(o.details, color = Color.White, fontSize = 18.sp, fontFamily = mono, modifier = Modifier.weight(1f))
     }
 }
