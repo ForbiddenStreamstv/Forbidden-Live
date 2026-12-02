@@ -74,7 +74,18 @@ data class Odds(
     val homeML: String?,
     /** true = home team favored, false = away, null = even / unknown. */
     val homeFav: Boolean?,
+    /** Dec 1: in-game line (updated while the game is on). */
+    val live: Boolean = false,
+    /** Dec 1: the line from before the game, kept after ESPN stops showing it. */
+    val pregame: Boolean = false,
+    val at: Long = System.currentTimeMillis(),
 )
+
+/** Lines seen this session, so they stay once a game starts (Dec 1). */
+object OddsMemory {
+    val map = java.util.concurrent.ConcurrentHashMap<String, Odds>()
+    val live = java.util.concurrent.ConcurrentHashMap<String, Odds>()
+}
 
 data class Game(
     val id: String,
@@ -221,8 +232,65 @@ object Espn {
             away = away ?: return null,
             venue = venue,
             networks = networks.toList(),
-            odds = try { parseOdds(comp, home!!, away!!) } catch (e: Exception) { null },
+            odds = (try { parseOdds(comp, home!!, away!!) } catch (e: Exception) { null })
+                ?.also { o -> ev.str("id")?.let { OddsMemory.map[it] = o } }
+                ?: ev.str("id")?.let { OddsMemory.map[it]?.copy(pregame = true) },
         )
+    }
+
+    /**
+     * Dec 1 ("keep live odds as games are playing"): the in-game line from ESPN's odds feed for one game.
+     * Prefers a provider with "live" in its name and its "current" numbers; else the freshest line it has.
+     */
+    suspend fun liveOdds(league: League, g: Game): Odds? = withContext(Dispatchers.IO) {
+        for (path in listOf(league.espnPath) + league.extraPaths) {
+            val sport = path.substringBefore('/'); val lg = path.substringAfter('/')
+            val j = try { jsonObject(Http.getFast("https://sports.core.api.espn.com/v2/sports/$sport/leagues/$lg/events/${g.id}/competitions/${g.id}/odds?limit=50")) } catch (e: Exception) { null } ?: continue
+            val items = j.optJSONArray("items") ?: continue
+            val list = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            if (list.isEmpty()) continue
+            val pick = list.firstOrNull { (it.optJSONObject("provider")?.str("name") ?: "").contains("live", true) } ?: list.first()
+            val o = try { parseCoreOdds(pick, g.home, g.away) } catch (e: Exception) { null } ?: continue
+            return@withContext o.copy(live = true).also { OddsMemory.live[g.id] = it }
+        }
+        null
+    }
+
+    /** One provider from the core odds feed: "current" numbers when there, else the plain fields. */
+    private fun parseCoreOdds(o: JSONObject, home: Team, away: Team): Odds? {
+        fun cur(side: String, key: String): Double? {
+            val t = o.optJSONObject(side) ?: return null
+            val c = t.optJSONObject("current")?.optJSONObject(key)
+            return num(c?.opt("american")) ?: num(c?.opt("alternateDisplayValue")) ?: num(c?.opt("value"))
+        }
+        val homeML = cur("homeTeamOdds", "moneyLine") ?: num(o.optJSONObject("homeTeamOdds")?.opt("moneyLine"))
+        val awayML = cur("awayTeamOdds", "moneyLine") ?: num(o.optJSONObject("awayTeamOdds")?.opt("moneyLine"))
+        var homeSp = cur("homeTeamOdds", "pointSpread")
+        var awaySp = cur("awayTeamOdds", "pointSpread")
+        val total = o.optJSONObject("current")?.optJSONObject("total")?.let { num(it.opt("alternateDisplayValue")) ?: num(it.opt("american")) }
+            ?: num(o.opt("overUnder"))
+        if (homeSp == null || awaySp == null) {
+            val sp = num(o.opt("spread"))
+            val homeFavFlag = o.optJSONObject("homeTeamOdds")?.optBoolean("favorite", false) == true
+            val awayFavFlag = o.optJSONObject("awayTeamOdds")?.optBoolean("favorite", false) == true
+            if (sp != null) {
+                val a = Math.abs(sp)
+                when {
+                    homeFavFlag -> { homeSp = -a; awaySp = a }
+                    awayFavFlag -> { awaySp = -a; homeSp = a }
+                    else -> { homeSp = sp; awaySp = -sp }
+                }
+            }
+        }
+        if (total == null && homeSp == null && homeML == null) return null
+        val hs = homeSp; val asp = awaySp
+        val homeFav = when {
+            hs != null && hs != 0.0 -> hs < 0
+            homeML != null && awayML != null && homeML != awayML -> homeML < awayML
+            else -> null
+        }
+        return Odds(o.optJSONObject("provider")?.str("name") ?: "ESPN BET", o.str("details").orEmpty(), total?.let { fmtTotal(it) },
+            asp?.let { fmtLine(it) }, hs?.let { fmtLine(it) }, awayML?.let { fmtML(it) }, homeML?.let { fmtML(it) }, homeFav)
     }
 
     private fun num(x: Any?): Double? = when (x) {

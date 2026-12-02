@@ -626,7 +626,18 @@ private fun Jumbotron(l: League, g: Game, fav: Boolean) {
                 }
                 JumboTeam(g.home, "HOME", g, l, Modifier.weight(1f))
             }
-            if (com.forbiddenstreams.tv.data.AppSettings.showOdds) g.odds?.let { o -> OddsBoard(g, o) }
+            if (com.forbiddenstreams.tv.data.AppSettings.showOdds) {
+                // Dec 1: live games keep their lines — the in-game line, refreshed every 30 s.
+                val liveO by produceState(if (g.isLive) com.forbiddenstreams.tv.sports.OddsMemory.live[g.id] else null, g.id, g.isLive) {
+                    if (!g.isLive) return@produceState
+                    while (true) {
+                        val o = try { Espn.liveOdds(l, g) } catch (e: Exception) { null }
+                        if (o != null) value = o
+                        delay(30_000)
+                    }
+                }
+                (liveO ?: g.odds)?.let { o -> OddsBoard(g, o) }
+            }
             // Info strip: networks, venue, and what OK does
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -698,7 +709,13 @@ private fun OddsBoard(g: Game, o: com.forbiddenstreams.tv.sports.Odds) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.width(92.dp)) {
-            Text("LINES", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+            if (o.live) Row(verticalAlignment = Alignment.CenterVertically) {
+                val pulse = rememberInfiniteTransition(label = "o").animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a")
+                Box(Modifier.size(8.dp).alpha(pulse.value).background(LiveRed, RoundedCornerShape(50)))
+                Spacer(Modifier.width(6.dp))
+                Text("LIVE", color = LiveRed, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+            } else Text(if (o.pregame || g.isLive) "PRE-GAME" else "LINES", color = Gold, fontSize = if (o.pregame || g.isLive) 11.sp else 13.sp,
+                fontWeight = FontWeight.Black, letterSpacing = 2.sp)
             Text(o.provider, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         @Composable
