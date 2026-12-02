@@ -135,6 +135,34 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
 
     private fun js(code: String) { try { web?.evaluateJavascript(code, null) } catch (e: Exception) { } }
 
+    /** The plug-in's own WebView (inside YouTubePlayerView). */
+    private fun pluginWeb(v: android.view.View? = ytView): WebView? {
+        if (v is WebView) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) pluginWeb(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    /**
+     * Dec 1 ("make sure the YouTube plug-in plays the highest quality"): asks the plug-in's player for the top
+     * quality the screen can show (4K on a 4K TV, else 1080p) and keeps asking for the first seconds, since
+     * YouTube starts low and steps up.
+     */
+    private fun pushQuality() {
+        val w = pluginWeb() ?: return
+        val q = vq
+        try {
+            w.evaluateJavascript("""
+                (function(){try{var p=window.player; if(!p) return;
+                  var lv=(p.getAvailableQualityLevels&&p.getAvailableQualityLevels())||[];
+                  var want='$q'; var order=['highres','hd2160','hd1440','hd1080','hd720','large','medium','small'];
+                  var top=want; for(var i=order.indexOf(want);i<order.length;i++){ if(lv.indexOf(order[i])>=0){ top=order[i]; break; } }
+                  if(p.setPlaybackQualityRange) p.setPlaybackQualityRange(top, top);
+                  if(p.setPlaybackQuality) p.setPlaybackQuality(top);
+                }catch(e){}})();
+            """.trimIndent(), null)
+        } catch (e: Exception) { }
+    }
+
     private var vq = "hd1080"
     private var currentId = ""
     @Volatile private var playing = false
@@ -251,19 +279,30 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
         }
         lifecycle.addObserver(pv)
         ytView = pv
-        root.addView(pv, android.widget.FrameLayout.LayoutParams(-1, -1))
+        // Dec 1 (highest quality): YouTube only sends what the player's size can show. On a 4K TV whose apps are drawn
+        // at 1080p, the player is laid out at the panel's real 4K size and shrunk to fit, so YouTube sends 4K.
+        val dm = resources.displayMetrics
+        val panelW = if (android.os.Build.VERSION.SDK_INT >= 23) try { windowManager.defaultDisplay.mode.physicalWidth } catch (e: Exception) { 0 } else 0
+        val panelH = if (android.os.Build.VERSION.SDK_INT >= 23) try { windowManager.defaultDisplay.mode.physicalHeight } catch (e: Exception) { 0 } else 0
+        val screenW = maxOf(dm.widthPixels, dm.heightPixels)
+        if (panelW > screenW + 100 && panelH > 0) {
+            val k = screenW.toFloat() / panelW
+            pv.pivotX = 0f; pv.pivotY = 0f; pv.scaleX = k; pv.scaleY = k
+            root.addView(pv, android.widget.FrameLayout.LayoutParams(panelW, panelH))
+        } else root.addView(pv, android.widget.FrameLayout.LayoutParams(-1, -1))
         val opts = com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions.Builder(this)
             .controls(1).rel(0).ivLoadPolicy(3).ccLoadPolicy(0).fullscreen(0).build()
         pv.initialize(object : com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener() {
             override fun onReady(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer) {
                 yt = youTubePlayer
                 if (!usingWeb) { currentId = id; youTubePlayer.loadVideo(id, 0f) }
+                for (t in listOf(300L, 1_500L, 4_000L, 8_000L)) handler.postDelayed({ if (!usingWeb && !done) pushQuality() }, t)
             }
             override fun onStateChange(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer,
                                        state: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState) {
                 if (usingWeb) return
                 ytPlaying = state == com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.PLAYING
-                if (ytPlaying) { playing = true; cover?.visibility = android.view.View.GONE }
+                if (ytPlaying) { playing = true; cover?.visibility = android.view.View.GONE; pushQuality() }
                 if (state == com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.ENDED) finishDone()
             }
             override fun onCurrentSecond(youTubePlayer: com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer, second: Float) {
@@ -312,10 +351,10 @@ class HighlightActivity : androidx.activity.ComponentActivity() {
         handler.postDelayed({ if (!done && cover?.visibility == android.view.View.VISIBLE) { if (usingWeb) hook() else yt?.play() } }, 6_000)
         handler.postDelayed({ cover?.visibility = android.view.View.GONE }, 12_000)
         setContentView(root)
-        val screenW = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels).let {
+        val scrW = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels).let {
             (if (android.os.Build.VERSION.SDK_INT >= 23) windowManager.defaultDisplay.mode.physicalWidth else it).coerceAtLeast(it)
         }
-        vq = if (screenW >= 3000) "hd2160" else if (screenW >= 1700) "hd1080" else "hd720"
+        vq = if (scrW >= 3000) "hd2160" else if (scrW >= 1700) "hd1080" else "hd720"
         currentId = id
         // Watchdog: not playing after 25 s → the next match for this game, then the YouTube app.
         handler.postDelayed(object : Runnable {

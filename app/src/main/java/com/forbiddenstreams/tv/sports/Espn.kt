@@ -58,6 +58,9 @@ data class Team(
     val logo: String?,
     val score: String?,
     val winner: Boolean,
+    /** Team colors from ESPN ("552583"), for the Sports jumbotron (Dec 1). */
+    val color: String? = null,
+    val altColor: String? = null,
 )
 
 data class Game(
@@ -171,6 +174,8 @@ object Espn {
                 logo = t.str("logo"),
                 score = c.str("score"),
                 winner = c.optBoolean("winner", false),
+                color = t.str("color"),
+                altColor = t.str("alternateColor"),
             )
             if (c.str("homeAway") == "home") home = team else away = team
         }

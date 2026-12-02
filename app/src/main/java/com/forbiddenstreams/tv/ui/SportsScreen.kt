@@ -215,14 +215,13 @@ fun SportsScreen(league: League, openGameId: String? = null, onOpened: () -> Uni
         }
     }
 
-    // OK on a game: show where to watch it (or replay it, if it's over).
+    // OK on a game: show where to watch it.
     picker?.let { g ->
         val options = remember(g.id, matches[g.id], teamChannels, Session.liveAll) { gameOptions(context, g, matches[g.id], teamChannels.orEmpty()) }
         val tv = g.networks.takeIf { it.isNotEmpty() }?.let { " · TV: ${it.joinToString(", ")}" } ?: ""
         val sub = when {
-            options.isNotEmpty() && g.isFinal -> "Final ${g.away.score ?: ""}–${g.home.score ?: ""}. Pick a channel to replay the game$tv"
+            g.isFinal -> "Final ${g.away.score ?: ""}–${g.home.score ?: ""}$tv"
             options.isNotEmpty() -> "Pick a channel to watch$tv"
-            g.isFinal -> "This game is over and none of its channels have catch-up (⟲), so it can't be replayed$tv"
             matches[g.id] == null -> "Still matching channels. Try again in a second."
             else -> (matches[g.id]?.note ?: "No channel found") + tv
         }
@@ -248,7 +247,7 @@ private fun gameLengthMs(g: Game): Long = when {
     else -> 160 * 60_000L
 }
 
-/** Channel choices for a game: team feeds and the TV network. Finished games replay from catch-up. */
+/** Channel choices for a game: team feeds and the TV network. Finished games have none (highlights only, Dec 1). */
 internal fun gameOptions(
     context: android.content.Context,
     g: Game,
@@ -278,34 +277,9 @@ internal fun gameOptions(
     val taken = used + feeds.map { it.second.id }
     GameMatcher.eventChannels(g, Session.liveAll.orEmpty(), taken).forEach { (_, c) -> feeds += Triple("🎟 Event", c, listOf(c)) }
 
-    if (g.isFinal) {
-        val src = Session.source ?: return out
-        for ((label, c, _) in feeds) {
-            // The show on the channel's guide that covers kick-off, or a window around the game.
-            val prog = Session.cachedEpg(c)?.firstOrNull { g.start >= it.start - 15 * 60_000 && g.start < it.end }
-                // A guide entry that's about something else would replay the wrong thing: use the game's own window.
-                ?.takeIf { p -> listOf(g.away.nickname, g.home.nickname).any { it.isNotBlank() && p.title.contains(it, true) } || p.end - p.start >= 90 * 60_000 }
-                ?.let { p -> if (p.end < g.start + 90 * 60_000) p.copy(end = g.start + gameLengthMs(g)) else p }
-                ?: Program("${g.away.displayName} vs. ${g.home.displayName}", "", g.start - 10 * 60_000, g.start + gameLengthMs(g), true)
-            val url = src.catchupUrl(c, prog) ?: continue
-            val q = com.forbiddenstreams.tv.player.StreamQuality.label(context, c.id, c.name)
-            out += "⏮ Replay · $label · ${c.name}" + (q?.let { "   [$it]" } ?: "") to {
-                Playback.inApp(context, PlayItem("${g.away.displayName} vs. ${g.home.displayName}", url, live = false, subtitle = "Replay from ${c.name}"))
-            }
-        }
-    } else {
-        if (g.isLive) {
-            val src = Session.source
-            for ((label, c, _) in feeds) {
-                if (!c.hasArchive || src == null) continue
-                val prog = Program("${g.away.displayName} vs. ${g.home.displayName}", "", g.start - 5 * 60_000, g.start + gameLengthMs(g), true)
-                val url = src.catchupUrl(c, prog) ?: continue
-                out += "⟲ From kickoff · $label" to {
-                    Playback.inApp(context, PlayItem("${g.away.displayName} vs. ${g.home.displayName}", url, live = false, subtitle = "From kickoff · ${c.name}"))
-                }
-                break
-            }
-        }
+    // Dec 1 ("get rid of replay for sports and just have highlights"): finished games have no stream choices.
+    if (g.isFinal) return out
+    run {
         for ((label, c, list) in feeds) {
             // Picture quality: what the player saw last time on this channel, or a guess from its name ("?").
             val q = com.forbiddenstreams.tv.player.StreamQuality.label(context, c.id, c.name)
@@ -495,7 +469,7 @@ private fun WatchPanel(
             .border(1.dp, FS.GreenDeep, RoundedCornerShape(16.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(if (sel?.second?.isFinal == true) "REPLAY THIS GAME" else "WATCH THIS GAME", color = FS.TextDim, fontSize = 12.sp,
+        Text(if (sel?.second?.isFinal == true) "GAME OVER" else "WATCH THIS GAME", color = FS.TextDim, fontSize = 12.sp,
             fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
         if (sel == null) {
             Text("Highlight a game to see where to watch it.", color = FS.Text, fontSize = 16.sp)
@@ -510,7 +484,7 @@ private fun WatchPanel(
         if (options.isEmpty()) {
             Text(
                 when {
-                    g.isFinal -> "None of this game's channels have catch-up (⟲), so it can't be replayed."
+                    g.isFinal -> "This game is over."
                     m == null -> "Finding channels…"
                     else -> m.note ?: "No channel found for this game."
                 },
@@ -634,25 +608,12 @@ fun GameChannelsDialog(league: League, g: Game, onClose: () -> Unit) {
         androidx.activity.compose.BackHandler { onClose() }
         return
     }
-    // Nov 21: the playlist's video list is only searched when no channel has a catch-up replay of the game.
-    val hasCatchup = remember(g.id, match, networks) {
-        g.isFinal && gameOptions(context, g, match, team, networks, wrongTeam, prepared?.awayFeeds.orEmpty(), prepared?.homeFeeds.orEmpty(), prepared?.espnPlus)
-            .any { it.first.startsWith("⏮") }
-    }
-    val playlistReplay by androidx.compose.runtime.produceState<com.forbiddenstreams.tv.data.VodItem?>(null, g.id, hasCatchup) {
-        if (g.isFinal && !hasCatchup) value = try { com.forbiddenstreams.tv.sports.ReplayFinder.find(league, g) } catch (e: Exception) { null }
-    }
-    val options = remember(g.id, match, team, Session.liveAll, networks, wrongTeam, playlistReplay) {
-        gameOptions(context, g, match, team, networks, wrongTeam, prepared?.awayFeeds.orEmpty(), prepared?.homeFeeds.orEmpty(), prepared?.espnPlus) + listOfNotNull(playlistReplay?.let { v ->
-            "⏮ Replay · Playlist · ${v.name}" to {
-                Session.source?.let { src -> Playback.inApp(context, PlayItem("${g.away.displayName} vs. ${g.home.displayName}", src.vodUrl(v), live = false, subtitle = "Replay · ${v.name}")) }
-                Unit
-            }
-        })
+    val options = remember(g.id, match, team, Session.liveAll, networks, wrongTeam) {
+        gameOptions(context, g, match, team, networks, wrongTeam, prepared?.awayFeeds.orEmpty(), prepared?.homeFeeds.orEmpty(), prepared?.espnPlus)
     }
     val tv = g.networks.takeIf { it.isNotEmpty() }?.let { " · TV: ${it.joinToString(", ")}" } ?: ""
     val sub = when {
-        options.isNotEmpty() && g.isFinal -> "Final ${g.away.score ?: ""}–${g.home.score ?: ""}. Pick a channel to replay the game$tv"
+        g.isFinal -> "Final ${g.away.score ?: ""}–${g.home.score ?: ""}" + (if (highlightsOffered(g)) "" else " · highlights are kept for 2 days")
         options.isNotEmpty() -> "Pick a channel to watch$tv"
         match == null -> "Finding the channels…$tv"
         else -> (match?.note ?: "No channel found") + tv
@@ -814,30 +775,8 @@ fun playGameSide(context: android.content.Context, league: League, g: Game, home
             event != null -> event to listOf(event)
             else -> { toast(context, "No stream found for this game"); return@launch }
         }
-        if (g.isFinal) {
-            // Nov 19 ("make sure sports replays play"): the first channel that actually has this game's replay —
-            // in button order (network / ESPN+ / this team / other team / event / other networks), catch-up on,
-            // and the game still inside its catch-up days. Always the app's own player.
-            val src = Session.source ?: run { toast(context, "No replay for this game"); return@launch }
-            val now = System.currentTimeMillis()
-            val order = listOfNotNull(ch, national?.second, plus, mine, other, event) + pg?.networks.orEmpty().map { it.second }
-            val play = order.distinctBy { it.id }.firstNotNullOfOrNull { c ->
-                if (!c.hasArchive) return@firstNotNullOfOrNull null
-                if (c.archiveDays > 0 && now - g.start > c.archiveDays * 86_400_000L) return@firstNotNullOfOrNull null
-                val prog = Session.cachedEpg(c)?.firstOrNull { g.start >= it.start - 15 * 60_000 && g.start < it.end }
-                    ?.takeIf { p -> listOf(g.away.nickname, g.home.nickname).any { it.isNotBlank() && p.title.contains(it, true) } || p.end - p.start >= 90 * 60_000 }
-                    ?.let { p -> if (p.end < g.start + 90 * 60_000) p.copy(end = g.start + gameLengthMs(g)) else p }
-                    ?: Program("${g.away.displayName} vs. ${g.home.displayName}", "", g.start - 10 * 60_000, g.start + gameLengthMs(g), true)
-                src.catchupUrl(c, prog)?.let { c to it }
-            }
-            if (play == null) {
-                // No catch-up: the playlist's own replay of this game, if it has one.
-                val v = try { com.forbiddenstreams.tv.sports.ReplayFinder.find(league, g) } catch (e: Exception) { null }
-                if (v == null) { toast(context, "No replay for this game"); return@launch }
-                Playback.inApp(context, PlayItem("${g.away.displayName} vs. ${g.home.displayName}", src.vodUrl(v), live = false, subtitle = "Replay · ${v.name}"))
-                return@launch
-            }
-            Playback.inApp(context, PlayItem("${g.away.displayName} vs. ${g.home.displayName}", play.second, live = false, subtitle = "Replay from ${play.first.name}"))
+        // Dec 1: no replays — a finished game plays its highlights.
+        if (g.isFinal) { if (highlightsOffered(g)) openHighlights(context, league, g) else toast(context, "No highlights for this game")
         } else openChannel(context, list, ch)
     }
 }
