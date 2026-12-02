@@ -606,15 +606,15 @@ private fun Jumbotron(l: League, g: Game, fav: Boolean) {
                     val glow = TextStyle(fontFamily = mono, shadow = Shadow(Led.copy(alpha = 0.9f), Offset.Zero, 28f))
                     if (g.isLive || g.isFinal) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(g.away.score ?: "0", color = if (g.isFinal && !g.away.winner) Color(0xFF8FA58A) else Led, fontSize = 84.sp, style = glow)
+                            Text(g.away.score ?: "0", color = if (g.isFinal && !g.away.winner) Color(0xFF8FA58A) else Led, fontSize = 72.sp, style = glow)
                             Text(" : ", color = Color.White.copy(alpha = 0.5f), fontSize = 54.sp, fontFamily = mono)
-                            Text(g.home.score ?: "0", color = if (g.isFinal && !g.home.winner) Color(0xFF8FA58A) else Led, fontSize = 84.sp, style = glow)
+                            Text(g.home.score ?: "0", color = if (g.isFinal && !g.home.winner) Color(0xFF8FA58A) else Led, fontSize = 72.sp, style = glow)
                         }
                         Text(if (g.isLive) g.detail.uppercase(Locale.US) else "FINAL", color = if (g.isLive) Color(0xFFFF8A80) else Color.White,
                             fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = mono, letterSpacing = 2.sp, maxLines = 1)
                     } else {
                         val t = Fmt.time(g.start)
-                        Text(t, color = Led, fontSize = 60.sp, style = glow, maxLines = 1)
+                        Text(t, color = Led, fontSize = 48.sp, style = glow, maxLines = 1, softWrap = false)
                         val mins = ((g.start - System.currentTimeMillis()) / 60_000L)
                         Text(when {
                             mins in 1..59 -> "STARTS IN $mins MIN"
@@ -668,17 +668,17 @@ private fun Jumbotron(l: League, g: Game, fav: Boolean) {
 private fun JumboTeam(t: Team, side: String, g: Game, l: League, modifier: Modifier) {
     val college = l == League.NCAAF || l == League.NCAAB || l == League.NCAAW || l == League.NCAABASE
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(150.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(124.dp), contentAlignment = Alignment.Center) {
             // A soft halo behind the logo.
-            Box(Modifier.size(150.dp).background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)), RoundedCornerShape(50)))
-            NetImage(t.logo, Modifier.size(128.dp))
+            Box(Modifier.size(124.dp).background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)), RoundedCornerShape(50)))
+            NetImage(t.logo, Modifier.size(106.dp))
         }
         Spacer(Modifier.height(6.dp))
         Text(side, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
         Text(if (college) t.displayName else t.location.ifBlank { t.displayName }, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         Text((if (college) t.nickname else t.nickname.ifBlank { t.abbreviation }).uppercase(Locale.US),
-            color = if (g.isFinal && t.winner) Gold else Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black,
+            color = if (g.isFinal && t.winner) Gold else Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, letterSpacing = 1.sp,
             modifier = Modifier.offset(y = (-2).dp))
     }
@@ -699,44 +699,53 @@ private fun JumboEmpty(l: League, loading: Boolean) {
 }
 
 
-/** Dec 1: the betting lines on the jumbotron — spread, over/under and moneyline for each side. */
+/**
+ * Dec 1 ("make it more organized"): the betting lines as a sportsbook table — one row per team
+ * (logo + name), columns SPREAD · TOTAL · MONEYLINE, numbers lined up, nothing wraps.
+ */
 @Composable
 private fun OddsBoard(g: Game, o: com.forbiddenstreams.tv.sports.Odds) {
     val mono = remember { FontFamily(Font(R.font.share_tech_mono)) }
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).background(Color(0xB3000000), RoundedCornerShape(14.dp))
-            .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val dim = Color.White.copy(alpha = 0.55f)
+    val colW = 120.dp
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).background(Color(0xD9000000), RoundedCornerShape(14.dp))
+            .border(1.dp, Gold.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Column(Modifier.width(92.dp)) {
-            if (o.live) Row(verticalAlignment = Alignment.CenterVertically) {
-                val pulse = rememberInfiniteTransition(label = "o").animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a")
-                Box(Modifier.size(8.dp).alpha(pulse.value).background(LiveRed, RoundedCornerShape(50)))
-                Spacer(Modifier.width(6.dp))
-                Text("LIVE", color = LiveRed, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-            } else Text(if (o.pregame || g.isLive) "PRE-GAME" else "LINES", color = Gold, fontSize = if (o.pregame || g.isLive) 11.sp else 13.sp,
-                fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-            Text(o.provider, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Header row
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                if (o.live) {
+                    val pulse = rememberInfiniteTransition(label = "o").animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a")
+                    Box(Modifier.size(8.dp).alpha(pulse.value).background(LiveRed, RoundedCornerShape(50)))
+                    Spacer(Modifier.width(6.dp))
+                    Text("LIVE LINES", color = LiveRed, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1)
+                } else Text(if (o.pregame || g.isLive) "PRE-GAME LINES" else "LINES", color = Gold, fontSize = 12.sp,
+                    fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1)
+                Text("  ·  ${o.provider}", color = dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            listOf("SPREAD", "TOTAL", "MONEYLINE").forEach {
+                Text(it, color = dim, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1,
+                    textAlign = TextAlign.Center, modifier = Modifier.width(colW))
+            }
         }
+        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
         @Composable
-        fun cell(label: String, away: String?, home: String?, favHome: Boolean?, modifier: Modifier) {
-            Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(label, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${g.away.abbreviation} ", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(away ?: "—", color = if (favHome == false) Gold else Color.White, fontSize = 19.sp, fontFamily = mono)
-                    Text("   ${g.home.abbreviation} ", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(home ?: "—", color = if (favHome == true) Gold else Color.White, fontSize = 19.sp, fontFamily = mono)
+        fun line(t: Team, spread: String?, total: String?, ml: String?, fav: Boolean) {
+            Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { NetImage(t.logo, Modifier.fillMaxSize()) }
+                Spacer(Modifier.width(10.dp))
+                Text(t.nickname.ifBlank { t.abbreviation }.uppercase(Locale.US), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (fav) Text("FAV", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(end = 8.dp).background(Gold, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+                listOf(spread, total, ml).forEach { v ->
+                    Text(v ?: "—", color = if (v == null) dim else if (fav && v !== total) Gold else Color.White, fontSize = 19.sp, fontFamily = mono,
+                        maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.width(colW))
                 }
             }
         }
-        if (o.awaySpread != null || o.homeSpread != null) cell("SPREAD", o.awaySpread, o.homeSpread, o.homeFav, Modifier.weight(1f))
-        if (o.total != null) Column(Modifier.weight(0.6f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("OVER / UNDER", color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-            Text(o.total, color = Led, fontSize = 21.sp, fontFamily = mono)
-        }
-        if (o.awayML != null || o.homeML != null) cell("MONEYLINE", o.awayML, o.homeML, o.homeFav, Modifier.weight(1f))
-        if (o.awaySpread == null && o.homeSpread == null && o.total == null && o.awayML == null && o.homeML == null)
-            Text(o.details, color = Color.White, fontSize = 18.sp, fontFamily = mono, modifier = Modifier.weight(1f))
+        line(g.away, o.awaySpread, o.total?.let { "O $it" }, o.awayML, o.homeFav == false)
+        line(g.home, o.homeSpread, o.total?.let { "U $it" }, o.homeML, o.homeFav == true)
     }
 }
