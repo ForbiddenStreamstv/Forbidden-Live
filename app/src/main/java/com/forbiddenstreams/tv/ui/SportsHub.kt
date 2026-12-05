@@ -179,12 +179,24 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
     val dialReq = remember { SPORTS_ORDER.associateWith { FocusRequester() } }
     val dayReq = remember { FocusRequester() }
     val firstGameReq = remember { FocusRequester() }
-    fun focusDial() { scope.launch { repeat(6) { delay(50); try { dialReq[league]?.requestFocus(); return@launch } catch (e: Exception) { } } } }
+    // Dec 5: My Teams stays put; the sports slide under it — the highlighted one moves to the front.
+    val dialState = rememberLazyListState()
+    fun focusDial() { scope.launch {
+        order.indexOf(league).takeIf { it >= 0 }?.let { try { dialState.scrollToItem(it) } catch (e: Exception) { } }
+        repeat(8) { delay(50); try { dialReq[league]?.requestFocus(); return@launch } catch (e: Exception) { } }
+    } }
+    /** After a sport moves: keep it on screen and highlighted. */
+    fun keepMoving(l: League) { scope.launch {
+        delay(20)
+        val i = order.indexOf(l)
+        if (i >= 0) try { dialState.animateScrollToItem(i) } catch (e: Exception) { }
+        repeat(8) { try { dialReq[l]?.requestFocus(); return@launch } catch (e: Exception) { delay(40) } }
+    } }
     fun focusDay(): Boolean = try { dayReq.requestFocus(); true } catch (e: Exception) { false }
 
     val firstEnter = remember { enter }
     LaunchedEffect(enter) { if (enter != firstEnter) focusDial() }
-    val goIn: () -> Boolean = { try { dialReq[league]?.requestFocus(); true } catch (e: Exception) { false } }
+    val goIn: () -> Boolean = { try { dialReq[league]?.requestFocus(); true } catch (e: Exception) { focusDial(); true } }
     DisposableEffect(Unit) {
         TabDown.handler = goIn
         onDispose { if (TabDown.handler === goIn) TabDown.handler = null }
@@ -211,8 +223,8 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
     Column(Modifier.fillMaxSize().forbiddenBackdrop().padding(top = 14.dp)) {
         // ---------------- Sports dial ----------------
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().padding(start = 22.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             DialPill(
                 icon = "⭐", name = "My Teams", live = 0, selected = false, moving = false, gold = true,
@@ -221,8 +233,18 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
                 },
                 onFocus = {}, onClick = { favOpen = true }, onLongClick = {},
             )
-            order.forEach { l ->
-                androidx.compose.runtime.key(l.name) {
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.width(2.dp).height(34.dp).background(Gold.copy(alpha = 0.5f), RoundedCornerShape(1.dp)))
+            Spacer(Modifier.width(4.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                state = dialState,
+                modifier = Modifier.weight(1f).height(66.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(start = 10.dp, end = 300.dp),
+            ) {
+                items(order.size, key = { order[it].name }) { idx ->
+                    val l = order[idx]
                     val tg = today[l].orEmpty()
                     DialPill(
                         icon = l.icon, name = railName(l), live = tg.count { it.isLive }, selected = l == league, moving = moving == l, gold = false,
@@ -235,11 +257,11 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
                                     when {
                                         ne.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
                                             val i = order.indexOf(l); if (i > 0) { order.removeAt(i); order.add(i - 1, l) }
-                                            scope.launch { delay(30); try { dialReq[l]?.requestFocus() } catch (e: Exception) { } }
+                                            keepMoving(l)
                                         }
                                         ne.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
                                             val i = order.indexOf(l); if (i in 0 until order.size - 1) { order.removeAt(i); order.add(i + 1, l) }
-                                            scope.launch { delay(30); try { dialReq[l]?.requestFocus() } catch (e: Exception) { } }
+                                            keepMoving(l)
                                         }
                                         ok && ne.repeatCount == 0 && !heldFromLong -> { setOrder(); swallowUp = true }
                                         ne.keyCode == android.view.KeyEvent.KEYCODE_BACK -> setOrder()
@@ -256,7 +278,13 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
                             else if (ne.action == android.view.KeyEvent.ACTION_DOWN && ne.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) focusDay()
                             else false
                         },
-                        onFocus = { if (moving == null && leagueName != l.name) { leagueName = l.name; sp.edit().putString("sports_league", l.name).apply() } },
+                        onFocus = {
+                            if (moving == null) {
+                                if (leagueName != l.name) { leagueName = l.name; sp.edit().putString("sports_league", l.name).apply() }
+                                val i = order.indexOf(l)
+                                if (i >= 0) scope.launch { try { dialState.animateScrollToItem(i) } catch (e: Exception) { } }
+                            }
+                        },
                         onClick = { if (moving == null) focusDay() },
                         onLongClick = { if (moving == null) { moving = l; heldFromLong = true } },
                     )
