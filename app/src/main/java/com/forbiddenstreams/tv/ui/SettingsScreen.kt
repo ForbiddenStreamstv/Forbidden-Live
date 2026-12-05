@@ -405,13 +405,14 @@ fun SettingsScreen(
             Row(Modifier.weight(1f).fillMaxWidth()) { SmoothScroll {
                 // ---- Sections: icon tiles with a live status line ----
                 Column(Modifier.width(380.dp).fillMaxHeight().glass().padding(vertical = 12.dp)) {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
-                        itemsIndexed(SECTIONS, key = { _, s -> s.key }) { i, s ->
+                    // Dec 5 ("still jumping on the left"): every section fits — no scrolling at all.
+                    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        SECTIONS.forEachIndexed { i, s -> androidx.compose.runtime.key(s.key) {
                             val sel = s.key == section
                             ListPill(
                                 selected = sel,
                                 onClick = { enter() },
-                                modifier = Modifier.fillMaxWidth().focusRequester(secReq.getValue(s.key))
+                                modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(secReq.getValue(s.key))
                                     .onFocusChanged {
                                         if (it.isFocused && section != s.key && System.currentTimeMillis() - switchingAt > 800) { section = s.key; stack.clear(); inPage = false }
                                     }
@@ -430,20 +431,20 @@ fun SettingsScreen(
                                         }
                                     },
                             ) {
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(42.dp).background(if (sel) Color(0x337CFF3A) else Color(0x14FFFFFF), RoundedCornerShape(11.dp))
+                                Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(34.dp).background(if (sel) Color(0x337CFF3A) else Color(0x14FFFFFF), RoundedCornerShape(11.dp))
                                         .border(1.dp, if (sel) FS.Green else Color(0x22FFFFFF), RoundedCornerShape(11.dp)),
-                                        contentAlignment = Alignment.Center) { Text(s.icon, fontSize = 19.sp) }
+                                        contentAlignment = Alignment.Center) { Text(s.icon, fontSize = 16.sp) }
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(s.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(s.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                         Text(remember(v, s.key) { sectionSummary(context, s.key) }, color = if (sel) FS.Green else FS.TextDim,
-                                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     if (locked(s.key)) Text("🔒", fontSize = 14.sp)
                                 }
                             }
-                        }
+                        } }
                     }
                 }
                 Spacer(Modifier.width(18.dp))

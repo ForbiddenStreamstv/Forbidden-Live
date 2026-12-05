@@ -410,8 +410,18 @@ private fun HomeTab(onOpenGame: (com.forbiddenstreams.tv.sports.League, String) 
     Column(Modifier.fillMaxSize()) {
         if (heroGame != null) HomeGameHero(heroGame.first, heroGame.second, Modifier.fillMaxWidth().height(330.dp))
         else Hero(focused, Modifier.fillMaxWidth().height(330.dp))
+        // Dec 5: moving onto the live games scrolls "Continue watching" fully out of sight (no strip left under
+        // the banner); moving back up brings it back.
+        val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
+                val liveIdx = if (com.forbiddenstreams.tv.data.AppSettings.homeRecentChannels && channels.isNotEmpty()) 1 else 0
+        val onGames = focusedGame != null
+        LaunchedEffect(onGames) {
+            kotlinx.coroutines.delay(60)
+            try { if (onGames) { if (homeList.firstVisibleItemIndex < liveIdx) homeList.animateScrollToItem(liveIdx) } else homeList.animateScrollToItem(0) } catch (e: Exception) { }
+        }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
+            state = homeList,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Keep watching (movies and shows you stopped part-way) at the top (Nov 8).
