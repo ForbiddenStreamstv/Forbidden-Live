@@ -263,28 +263,38 @@ internal fun gameOptions(
     espnPlus: LiveChannel? = null,
 ): List<Pair<String, () -> Unit>> {
     val out = ArrayList<Pair<String, () -> Unit>>()
-    val feeds = ArrayList<Triple<String, LiveChannel, List<LiveChannel>>>()
-    // Team streams first (Nov 21: "focus on the categories that have the team streams") — all of them.
+    // Dec 1: finished games have no stream choices (highlights only).
+    if (g.isFinal) return out
+    // Dec 5 ("only have the networks that the game plays on"): one choice per network ESPN lists for the game,
+    // e.g. MSG (Rangers) · Altitude Sports (Avalanche) · ESPN+. Each goes to that network's channel in the
+    // playlist; a team's own network falls back to that team's stream.
     val awayAll = (awayFeeds + listOfNotNull(m?.away)).distinctBy { it.id }.filter { it.id !in wrongTeam }
     val homeAll = (homeFeeds + listOfNotNull(m?.home)).distinctBy { it.id }.filter { it.id !in wrongTeam }
-    val taken0 = HashSet<String>()
-    for (c in awayAll.take(6)) if (taken0.add(c.id)) feeds += Triple("📺 ${g.away.displayName}", c, team.ifEmpty { awayAll })
-    for (c in homeAll.take(6)) if (taken0.add(c.id)) feeds += Triple("📺 ${g.home.displayName}", c, team.ifEmpty { homeAll })
-    espnPlus?.takeIf { taken0.add(it.id) }?.let { feeds += Triple("⭐ ESPN+", it, listOf(it)) }
-    val used = m?.options.orEmpty().map { it.id }.toSet() + taken0
-    (networks ?: GameMatcher.networkChannels(g, Session.liveAll.orEmpty(), used)).filter { it.second.id !in used }.forEach { (net, c) -> feeds += Triple("📡 $net", c, listOf(c)) }
-    // Streaming-only games (Prime Video, Netflix, …): the provider's event channels for this matchup.
-    val taken = used + feeds.map { it.second.id }
-    GameMatcher.eventChannels(g, Session.liveAll.orEmpty(), taken).forEach { (_, c) -> feeds += Triple("🎟 Event", c, listOf(c)) }
-
-    // Dec 1 ("get rid of replay for sports and just have highlights"): finished games have no stream choices.
-    if (g.isFinal) return out
-    run {
-        for ((label, c, list) in feeds) {
-            // Picture quality: what the player saw last time on this channel, or a guess from its name ("?").
-            val q = com.forbiddenstreams.tv.player.StreamQuality.label(context, c.id, c.name)
-            out += "$label · ${c.name}" + (q?.let { "   [$it]" } ?: "") to { openChannel(context, list, c) }
+    val quick by lazy { GameMatcher.networkChannels(g, Session.liveAll.orEmpty(), emptySet()) }
+    val events by lazy { GameMatcher.eventChannels(g, Session.liveAll.orEmpty(), emptySet()).map { it.second } }
+    fun isPlus(n: String) = n.lowercase(Locale.US).replace(" ", "").let { it.contains("espn+") || it.contains("espnplus") }
+    fun add(label: String, c: LiveChannel, list: List<LiveChannel>) {
+        val q = com.forbiddenstreams.tv.player.StreamQuality.label(context, c.id, c.name)
+        out += "$label · ${c.name}" + (q?.let { "   [$it]" } ?: "") to { openChannel(context, list, c) }
+    }
+    for (net in g.networks.distinct()) {
+        val side = g.networkSides[net]
+        val who = when (side) { "home" -> g.home; "away" -> g.away; else -> null }
+        val label = "📡 $net" + (who?.let { "  (${it.nickname.ifBlank { it.displayName }})" } ?: "")
+        val ch: LiveChannel? = when {
+            isPlus(net) -> espnPlus ?: events.firstOrNull()
+            else -> (networks ?: quick).firstOrNull { it.first == net }?.second
+                ?: when (side) { "home" -> homeAll.firstOrNull(); "away" -> awayAll.firstOrNull(); else -> null }
         }
+        val list = when (side) { "home" -> team.ifEmpty { homeAll }; "away" -> team.ifEmpty { awayAll }; else -> emptyList() }
+        if (ch != null) add(label, ch, if (ch in list) list else listOf(ch))
+        else out += "$label  —  not in your playlist" to { toast(context, "$net isn't in your playlist") }
+    }
+    // ESPN lists no TV for this game: each team's own stream.
+    if (g.networks.isEmpty()) {
+        awayAll.firstOrNull()?.let { add("📺 ${g.away.displayName}", it, team.ifEmpty { awayAll }) }
+        homeAll.firstOrNull()?.let { add("📺 ${g.home.displayName}", it, team.ifEmpty { homeAll }) }
+        espnPlus?.let { add("⭐ ESPN+", it, listOf(it)) }
     }
     return out
 }
@@ -584,6 +594,23 @@ fun LiveGamesScreen(mine: Boolean, onLeft: () -> Unit = {}) {
 @Composable
 fun GameChannelsDialog(league: League, g: Game, onClose: () -> Unit) {
     val context = LocalContext.current
+    // Dec 5: before a game starts there's nothing to pick — "Game Hasn't Started"; channels show 1 minute before.
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), g.id) {
+        while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) }
+    }
+    if (!g.isLive && !g.isFinal && now < g.start - 60_000L) {
+        val left = (g.start - now) / 1000
+        val h = left / 3600; val mi = (left % 3600) / 60; val se = left % 60
+        val inTxt = when { h > 0 -> "${h}h ${mi}m"; mi > 0 -> "${mi}m ${se}s"; else -> "${se}s" }
+        val tv = g.networks.takeIf { it.isNotEmpty() }?.let { "\nTV: ${it.joinToString(", ")}" } ?: ""
+        ChoiceDialog(
+            "Game Hasn't Started",
+            "${g.away.displayName} vs. ${g.home.displayName}\nStarts ${Fmt.time(g.start)} · in $inTxt$tv\nThe channels show up 1 minute before the start.",
+            listOf<Pair<String, () -> Unit>>("OK" to onClose),
+            onDismiss = onClose,
+        )
+        return
+    }
     val team = remember(league, Session.liveCats, Session.liveAll) {
         val cats = Session.liveCats
         val grp = cats?.let { GameMatcher.findGroup(it, league) }

@@ -99,6 +99,8 @@ data class Game(
     val networks: List<String>,
     /** Dec 1: the betting line from ESPN's scoreboard (spread, total, moneyline), when it has one. */
     val odds: Odds? = null,
+    /** Dec 5: which team's TV each network is — "home", "away" or "national" (from ESPN's broadcast markets). */
+    val networkSides: Map<String, String> = emptyMap(),
 ) {
     val isLive get() = state == "in"
     val isFinal get() = state == "post"
@@ -207,15 +209,20 @@ object Espn {
         }
         val status = (comp.optJSONObject("status") ?: ev.optJSONObject("status"))?.optJSONObject("type")
         val networks = LinkedHashSet<String>()
+        val sides = HashMap<String, String>()
         comp.optJSONArray("broadcasts")?.let { b ->
             for (i in 0 until b.length()) {
-                val names = b.optJSONObject(i)?.optJSONArray("names") ?: continue
-                for (k in 0 until names.length()) names.optString(k).takeIf { it.isNotBlank() }?.let { networks += it }
+                val o = b.optJSONObject(i) ?: continue
+                val names = o.optJSONArray("names") ?: continue
+                val mk = (o.opt("market") as? String ?: (o.opt("market") as? JSONObject)?.str("type"))?.lowercase(Locale.US)
+                for (k in 0 until names.length()) names.optString(k).takeIf { it.isNotBlank() }?.let { networks += it; if (mk != null) sides.putIfAbsent(it, mk) }
             }
         }
         comp.optJSONArray("geoBroadcasts")?.let { b ->
             for (i in 0 until b.length()) {
-                b.optJSONObject(i)?.optJSONObject("media")?.str("shortName")?.let { networks += it }
+                val o = b.optJSONObject(i) ?: continue
+                val mk = o.optJSONObject("market")?.str("type")?.lowercase(Locale.US)
+                o.optJSONObject("media")?.str("shortName")?.let { networks += it; if (mk != null) sides.putIfAbsent(it, mk) }
             }
         }
         val venueObj = comp.optJSONObject("venue")
@@ -232,6 +239,7 @@ object Espn {
             away = away ?: return null,
             venue = venue,
             networks = networks.toList(),
+            networkSides = sides,
             odds = (try { parseOdds(comp, home!!, away!!) } catch (e: Exception) { null })
                 ?.also { o -> ev.str("id")?.let { OddsMemory.map[it] = o } }
                 ?: ev.str("id")?.let { OddsMemory.map[it]?.copy(pregame = true) },
