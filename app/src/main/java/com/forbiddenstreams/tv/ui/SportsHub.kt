@@ -749,3 +749,73 @@ private fun OddsBoard(g: Game, o: com.forbiddenstreams.tv.sports.Odds) {
         line(g.home, o.homeSpread, o.total?.let { "U $it" }, o.homeML, o.homeFav == true)
     }
 }
+
+
+/**
+ * Dec 5: Home's top banner when a live game card is highlighted — the game in the teams' colors,
+ * big logos, the LED score and clock, and the line when betting odds are on.
+ */
+@Composable
+fun HomeGameHero(l: League, g: Game, modifier: Modifier) {
+    val mono = remember { FontFamily(Font(R.font.share_tech_mono)) }
+    val pulse = rememberInfiniteTransition(label = "h").animateFloat(0.4f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "a")
+    val glow = TextStyle(fontFamily = mono, shadow = Shadow(Led.copy(alpha = 0.9f), Offset.Zero, 26f))
+    val college = l == League.NCAAF || l == League.NCAAB || l == League.NCAAW || l == League.NCAABASE
+    Box(modifier.padding(start = 36.dp, end = 36.dp, top = 18.dp, bottom = 8.dp)) {
+        JumboFrame(teamColor(g.away), teamColor(g.home)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${l.icon}  ${railName(l).uppercase()}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    Spacer(Modifier.weight(1f))
+                    if (g.isLive) Row(Modifier.background(LiveRed, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).alpha(pulse.value).background(Color.White, RoundedCornerShape(50)))
+                        Spacer(Modifier.width(7.dp))
+                        Text("LIVE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    }
+                }
+                Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(g.away to "AWAY", g.home to "HOME").forEachIndexed { i, (t, side) ->
+                        if (i == 1) {
+                            Column(Modifier.widthIn(min = 220.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(g.away.score ?: "0", color = Led, fontSize = 64.sp, style = glow)
+                                    Text(" : ", color = Color.White.copy(alpha = 0.5f), fontSize = 44.sp, fontFamily = mono)
+                                    Text(g.home.score ?: "0", color = Led, fontSize = 64.sp, style = glow)
+                                }
+                                Text(g.detail.uppercase(Locale.US), color = Color(0xFFFF8A80), fontSize = 17.sp, fontFamily = mono, letterSpacing = 2.sp, maxLines = 1)
+                                if ((com.forbiddenstreams.tv.data.AppSettings.version >= 0 && com.forbiddenstreams.tv.data.AppSettings.showOdds)) g.odds?.let { o ->
+                                    val fav = when (o.homeFav) { true -> g.home.abbreviation + " " + (o.homeSpread ?: ""); false -> g.away.abbreviation + " " + (o.awaySpread ?: ""); null -> null }
+                                    val txt = listOfNotNull(fav?.trim()?.takeIf { it.isNotBlank() }, o.total?.let { "O/U $it" }).joinToString("  ·  ")
+                                    if (txt.isNotBlank()) Text(txt, color = Gold, fontSize = 13.sp, fontFamily = mono, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                                }
+                            }
+                        }
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = if (i == 0) Arrangement.Start else Arrangement.End) {
+                            val logo = @Composable {
+                                Box(Modifier.size(110.dp), contentAlignment = Alignment.Center) {
+                                    Box(Modifier.size(110.dp).background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)), RoundedCornerShape(50)))
+                                    NetImage(t.logo, Modifier.size(92.dp))
+                                }
+                            }
+                            val name = @Composable {
+                                Column(Modifier.padding(horizontal = 14.dp), horizontalAlignment = if (i == 0) Alignment.Start else Alignment.End) {
+                                    Text(side, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                                    Text(if (college) t.displayName else t.location.ifBlank { t.displayName }, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, maxLines = 1)
+                                    Text((if (college) t.nickname else t.nickname.ifBlank { t.abbreviation }).uppercase(Locale.US), color = Color.White,
+                                        fontSize = 24.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (i == 0) { logo(); name() } else { name(); logo() }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(g.networks.take(3).joinToString("  ·  "), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text("OK  ▶  CHANNELS", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+                        modifier = Modifier.background(FS.Green, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
+                }
+            }
+        }
+    }
+}

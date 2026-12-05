@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +73,7 @@ fun liveGamesNow(): List<Pair<League, Game>> {
  * (hold OK on a sport there to move it). OK on a game = its channels.
  */
 @Composable
-fun LiveGamesRow(games: List<Pair<League, Game>>, onOpen: (League, String) -> Unit) {
+fun LiveGamesRow(games: List<Pair<League, Game>>, onFocusGame: (League, Game) -> Unit = { _, _ -> }, onOpen: (League, String) -> Unit) {
     val context = LocalContext.current
     val orderV = com.forbiddenstreams.tv.sports.SportOrder.version
     val order = androidx.compose.runtime.remember(orderV) { com.forbiddenstreams.tv.sports.SportOrder.get(context) }
@@ -115,7 +116,7 @@ fun LiveGamesRow(games: List<Pair<League, Game>>, onOpen: (League, String) -> Un
                         contentPadding = PaddingValues(horizontal = 36.dp, vertical = 4.dp),
                     ) {
                         items(list, key = { it.id }) { g ->
-                            Box(Modifier.width(280.dp)) { MiniGameCard(l, g, FavTeams.inGame(context, l, g), 84.dp) { onOpen(l, g.id) } }
+                            Box(Modifier.width(280.dp).onFocusChanged { if (it.hasFocus) onFocusGame(l, g) }) { MiniGameCard(l, g, FavTeams.inGame(context, l, g), 84.dp) { onOpen(l, g.id) } }
                         }
                     }
                 }

@@ -404,8 +404,12 @@ private fun HomeTab(onOpenGame: (com.forbiddenstreams.tv.sports.League, String) 
         }
     }
 
+    // Dec 5: a highlighted live game takes over the top of Home.
+    var focusedGame by remember { mutableStateOf<Pair<com.forbiddenstreams.tv.sports.League, String>?>(null) }
+    val heroGame = focusedGame?.let { (l, id) -> liveGames.firstOrNull { it.first == l && it.second.id == id } }
     Column(Modifier.fillMaxSize()) {
-        Hero(focused, Modifier.fillMaxWidth().height(330.dp))
+        if (heroGame != null) HomeGameHero(heroGame.first, heroGame.second, Modifier.fillMaxWidth().height(330.dp))
+        else Hero(focused, Modifier.fillMaxWidth().height(330.dp))
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -419,9 +423,9 @@ private fun HomeTab(onOpenGame: (com.forbiddenstreams.tv.sports.League, String) 
                     onMore = { k -> (shows + movies).firstOrNull { it.key == k }?.let { menu = it } },
                 )
             }
-            if (S.homeRecentChannels && channels.isNotEmpty()) item { CardRow("Continue watching", "Live TV", RailIcon.CHANNELS, channels, { focused = it }, { menu = it }) }
+            if (S.homeRecentChannels && channels.isNotEmpty()) item { CardRow("Continue watching", "Live TV", RailIcon.CHANNELS, channels, { focused = it; focusedGame = null }, { menu = it }) }
             // OK on a game = its channels, right here on Home.
-            if (S.homeLiveGames && liveGames.isNotEmpty()) item { LiveGamesRow(liveGames) { l, id -> gamePick = liveGames.firstOrNull { it.first == l && it.second.id == id } } }
+            if (S.homeLiveGames && liveGames.isNotEmpty()) item { LiveGamesRow(liveGames, onFocusGame = { l, g -> focusedGame = l to g.id }) { l, id -> gamePick = liveGames.firstOrNull { it.first == l && it.second.id == id } } }
             if (shows.isEmpty() && movies.isEmpty() && channels.isEmpty() && liveGames.isEmpty()) {
                 item {
                     Text("Nothing here yet. TV shows and movies you start watching show up here so you can pick up where you left off.",
