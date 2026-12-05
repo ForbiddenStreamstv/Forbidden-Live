@@ -280,21 +280,29 @@ internal fun gameOptions(
     for (net in g.networks.distinct()) {
         val side = g.networkSides[net]
         val who = when (side) { "home" -> g.home; "away" -> g.away; else -> null }
-        val label = "📡 $net" + (who?.let { "  (${it.nickname.ifBlank { it.displayName }})" } ?: "")
         val ch: LiveChannel? = when {
             isPlus(net) -> espnPlus ?: events.firstOrNull()
             else -> (networks ?: quick).firstOrNull { it.first == net }?.second
                 ?: when (side) { "home" -> homeAll.firstOrNull(); "away" -> awayAll.firstOrNull(); else -> null }
         }
         val list = when (side) { "home" -> team.ifEmpty { homeAll }; "away" -> team.ifEmpty { awayAll }; else -> emptyList() }
+        // Dec 5: the team's logo for its own network, ESPN's "E" for ESPN+, else the channel's logo.
+        val plus = isPlus(net)
+        val logo = when {
+            who != null -> who.logo
+            plus -> ch?.logo?.takeIf { it.isNotBlank() } ?: "https://a.espncdn.com/i/espn/misc_logos/500/espn_plus.png"
+            else -> ch?.logo
+        }.orEmpty()
+        val badge = if (plus) "E+" else if (who == null) "TV" else ""
+        val label = "\u0001$logo\u0001$badge\u0001$net" + (who?.let { "  (${it.nickname.ifBlank { it.displayName }})" } ?: "")
         if (ch != null) add(label, ch, if (ch in list) list else listOf(ch))
         else out += "$label  —  not in your playlist" to { toast(context, "$net isn't in your playlist") }
     }
     // ESPN lists no TV for this game: each team's own stream.
     if (g.networks.isEmpty()) {
-        awayAll.firstOrNull()?.let { add("📺 ${g.away.displayName}", it, team.ifEmpty { awayAll }) }
-        homeAll.firstOrNull()?.let { add("📺 ${g.home.displayName}", it, team.ifEmpty { homeAll }) }
-        espnPlus?.let { add("⭐ ESPN+", it, listOf(it)) }
+        awayAll.firstOrNull()?.let { add("\u0001${g.away.logo.orEmpty()}\u0001\u0001${g.away.displayName}", it, team.ifEmpty { awayAll }) }
+        homeAll.firstOrNull()?.let { add("\u0001${g.home.logo.orEmpty()}\u0001\u0001${g.home.displayName}", it, team.ifEmpty { homeAll }) }
+        espnPlus?.let { add("\u0001${it.logo?.takeIf { l -> l.isNotBlank() } ?: "https://a.espncdn.com/i/espn/misc_logos/500/espn_plus.png"}\u0001E+\u0001ESPN+", it, listOf(it)) }
     }
     return out
 }

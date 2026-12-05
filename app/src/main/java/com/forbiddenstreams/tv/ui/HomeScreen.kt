@@ -766,6 +766,23 @@ fun ChoiceDialog(
                                 }
                             },
                     ) {
+                        // Dec 5: "\u0001<logo url>\u0001<badge>\u0001<text>" = a logo before the text (badge shows if no logo).
+                        if (label.startsWith("\u0001")) {
+                            val parts = label.split("\u0001")
+                            androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Box(Modifier.size(40.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    val badge = parts.getOrNull(2).orEmpty()
+                                    if (badge.isNotBlank()) Text(badge, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black,
+                                        modifier = Modifier.background(if (badge.startsWith("E")) Color(0xFFD00000) else FS.GreenDeep, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 5.dp, vertical = 3.dp))
+                                    val url = parts.getOrNull(1).orEmpty()
+                                    if (url.isNotBlank()) NetImage(url, Modifier.size(38.dp))
+                                }
+                                Spacer(Modifier.size(12.dp))
+                                GText(parts.drop(3).joinToString("\u0001"), fontSize = 19.sp)
+                            }
+                        } else
                         GText(label, fontSize = 19.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
                     }
                 }
