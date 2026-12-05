@@ -15,8 +15,8 @@ object SportOrder {
 
     fun get(context: Context): List<League> {
         val saved = context.getSharedPreferences("forbidden_streams", Context.MODE_PRIVATE).getString(KEY, null)
-            ?.split(",")?.mapNotNull { n -> SPORTS_ORDER.firstOrNull { it.name == n } }.orEmpty().distinct()
-        return saved + SPORTS_ORDER.filter { it !in saved }
+            ?.split(",")?.mapNotNull { n -> DIAL_ORDER.firstOrNull { it.name == n } }.orEmpty().distinct()
+        return saved + DIAL_ORDER.filter { it !in saved }
     }
 
     fun set(context: Context, order: List<League>) {

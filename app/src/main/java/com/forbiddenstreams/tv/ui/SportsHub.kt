@@ -79,6 +79,7 @@ import com.forbiddenstreams.tv.sports.League
 import com.forbiddenstreams.tv.sports.SPORTS_ORDER
 import com.forbiddenstreams.tv.sports.SportOrder
 import com.forbiddenstreams.tv.sports.Team
+import com.forbiddenstreams.tv.sports.logoUrl
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -126,7 +127,8 @@ private fun teamColor(t: Team): Color {
 fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, enter: Int = 0) {
     val context = LocalContext.current
     val sp = remember { context.getSharedPreferences("forbidden_streams", android.content.Context.MODE_PRIVATE) }
-    var leagueName by rememberSaveable { mutableStateOf(sp.getString("sports_league", null) ?: SPORTS_ORDER.first().name) }
+    // Dec 5 ("always start at the first one in the list"): the Sports tab opens on the first sport of your order.
+    var leagueName by remember { mutableStateOf(com.forbiddenstreams.tv.sports.SportOrder.get(context).first().name) }
     val league = League.entries.firstOrNull { it.name == leagueName } ?: SPORTS_ORDER.first()
     val scope = rememberCoroutineScope()
     val favV = FavTeams.version
@@ -176,7 +178,8 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
     var swallowUp by remember { mutableStateOf(false) }
     fun setOrder() { SportOrder.set(context, order.toList()); moving = null }
 
-    val dialReq = remember { SPORTS_ORDER.associateWith { FocusRequester() } }
+    val dialReq = remember { com.forbiddenstreams.tv.sports.DIAL_ORDER.associateWith { FocusRequester() } }
+    val ufcFirst = remember { FocusRequester() }
     val dayReq = remember { FocusRequester() }
     val firstGameReq = remember { FocusRequester() }
     // Dec 5: My Teams stays put; the sports slide under it — the highlighted one moves to the front.
@@ -192,7 +195,7 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
         if (i >= 0) try { dialState.animateScrollToItem(i) } catch (e: Exception) { }
         repeat(8) { try { dialReq[l]?.requestFocus(); return@launch } catch (e: Exception) { delay(40) } }
     } }
-    fun focusDay(): Boolean = try { dayReq.requestFocus(); true } catch (e: Exception) { false }
+    fun focusDay(): Boolean = try { if (league == League.UFC) ufcFirst.requestFocus() else dayReq.requestFocus(); true } catch (e: Exception) { false }
 
     val firstEnter = remember { enter }
     LaunchedEffect(enter) { if (enter != firstEnter) focusDial() }
@@ -247,7 +250,8 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
                     val l = order[idx]
                     val tg = today[l].orEmpty()
                     DialPill(
-                        icon = l.icon, name = railName(l), live = tg.count { it.isLive }, selected = l == league, moving = moving == l, gold = false,
+                        icon = l.icon, logo = l.logoUrl, name = railName(l),
+                        live = if (l == League.UFC) com.forbiddenstreams.tv.sports.Ufc.cached.orEmpty().count { it.isLive } else tg.count { it.isLive }, selected = l == league, moving = moving == l, gold = false,
                         modifier = Modifier.focusRequester(dialReq.getValue(l)).onPreviewKeyEvent { ev ->
                             val ne = ev.nativeKeyEvent
                             val ok = ne.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || ne.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
@@ -294,7 +298,8 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
         if (moving != null) Text("Moving ${moving!!.icon} ${railName(moving!!)}  —  ◀ ▶ to move it, OK to set it here",
             color = Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 26.dp, top = 2.dp))
 
-        Row(Modifier.fillMaxSize().padding(start = 22.dp, end = 26.dp, top = 10.dp, bottom = 18.dp)) {
+        if (league == League.UFC) UfcTab(ufcFirst, onUp = { focusDial() })
+        else Row(Modifier.fillMaxSize().padding(start = 22.dp, end = 26.dp, top = 10.dp, bottom = 18.dp)) {
             // ---------------- Timeline ----------------
             Column(Modifier.weight(0.42f).fillMaxHeight()) {
                 DaySwitch(dayOff, day, sorted, dayReq,
@@ -365,16 +370,25 @@ fun SportsTab(open: Pair<League, String>? = null, onOpened: () -> Unit = {}, ent
     if (favOpen) FavoriteTeamsDialog(onClose = { favOpen = false; focusDial() })
 }
 
-/** One sport on the dial: icon, name and a red live count. */
+/** Dec 5: a sport's logo; its emoji shows only if the picture can't load. */
+@Composable
+fun LeagueLogo(url: String, emoji: String, modifier: Modifier) {
+    coil.compose.SubcomposeAsyncImage(
+        model = url, contentDescription = null, modifier = modifier,
+        error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 18.sp) } },
+    )
+}
+
+/** One sport on the dial: logo, name and a red live count. */
 @Composable
 private fun DialPill(
-    icon: String, name: String, live: Int, selected: Boolean, moving: Boolean, gold: Boolean,
+    icon: String, logo: String? = null, name: String, live: Int, selected: Boolean, moving: Boolean, gold: Boolean,
     modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit, onLongClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(50)
     Surface(
         onClick = onClick, onLongClick = onLongClick,
-        modifier = modifier.height(50.dp).onFocusChanged { if (it.isFocused) onFocus() },
+        modifier = modifier.height(50.dp).width(200.dp).onFocusChanged { if (it.isFocused) onFocus() },
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = when { gold -> Color(0x22FFC83D); selected -> Color(0xFF123018); else -> Color(0x99070D08) },
@@ -388,9 +402,9 @@ private fun DialPill(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
         Row(Modifier.padding(horizontal = 18.dp).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-            Text(icon, fontSize = 20.sp)
-            Spacer(Modifier.width(8.dp))
-            Text(name, fontSize = 17.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            if (logo != null) LeagueLogo(logo, icon, Modifier.size(30.dp)) else Text(icon, fontSize = 20.sp)
+            Spacer(Modifier.width(10.dp))
+            Text(name, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (moving) { Spacer(Modifier.width(8.dp)); Text("◀ ▶", fontSize = 14.sp, fontWeight = FontWeight.Black) }
             else if (live > 0) {
                 Spacer(Modifier.width(8.dp))
@@ -405,6 +419,7 @@ private fun railName(l: League) = when (l) {
     League.NCAAB -> "NCAA Men's BB"
     League.NCAAW -> "NCAA Women's BB"
     League.NCAABASE -> "NCAA Baseball"
+    League.UFC -> "UFC"
     else -> l.label
 }
 
@@ -612,7 +627,8 @@ private fun Jumbotron(l: League, g: Game, fav: Boolean) {
         Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 22.dp)) {
             // Top bar
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${l.icon}  ${railName(l).uppercase()}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                LeagueLogo(l.logoUrl, l.icon, Modifier.size(26.dp)); Spacer(Modifier.width(10.dp))
+                Text(railName(l).uppercase(), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
                 Spacer(Modifier.weight(1f))
                 if (fav) { Text("★ YOUR TEAM", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp); Spacer(Modifier.width(14.dp)) }
                 when {
@@ -717,7 +733,7 @@ private fun JumboEmpty(l: League, loading: Boolean) {
     val mono = remember { FontFamily(Font(R.font.share_tech_mono)) }
     JumboFrame(FS.GreenDeep, FS.GreenDeep) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(l.icon, fontSize = 80.sp)
+            LeagueLogo(l.logoUrl, l.icon, Modifier.size(110.dp))
             Spacer(Modifier.height(10.dp))
             Text(if (loading) "WARMING UP" else "NO GAMES", color = Led, fontSize = 44.sp, fontFamily = mono,
                 style = TextStyle(shadow = Shadow(Led.copy(alpha = 0.9f), Offset.Zero, 26f)))
@@ -793,7 +809,8 @@ fun HomeGameHero(l: League, g: Game, modifier: Modifier) {
         JumboFrame(teamColor(g.away), teamColor(g.home)) {
             Column(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${l.icon}  ${railName(l).uppercase()}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    LeagueLogo(l.logoUrl, l.icon, Modifier.size(24.dp)); Spacer(Modifier.width(10.dp))
+                    Text(railName(l).uppercase(), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
                     Spacer(Modifier.weight(1f))
                     if (g.isLive) Row(Modifier.background(LiveRed, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).alpha(pulse.value).background(Color.White, RoundedCornerShape(50)))

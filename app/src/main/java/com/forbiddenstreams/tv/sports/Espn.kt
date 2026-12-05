@@ -42,7 +42,25 @@ enum class League(
     NCAAB("NCAA Men's Basketball", "🏀", "basketball/mens-college-basketball", "USA | NCAAB Teams", listOf("ncaab", "college basketball", "ncaa basketball"), "groups=50"),
     NCAAW("NCAA Women's Basketball", "🏀", "basketball/womens-college-basketball", "USA | NCAAW Teams", listOf("ncaaw", "women's college basketball", "ncaa women"), "groups=50"),
     NCAABASE("NCAA Baseball", "⚾", "baseball/college-baseball", "USA | NCAA Baseball Teams", listOf("college baseball", "ncaa baseball")),
+    /** Dec 5: UFC events (fight cards, not team games — see sports/Ufc.kt). */
+    UFC("UFC", "🥊", "mma/ufc", "USA | UFC", listOf("ufc", "mma")),
 }
+
+/** Dec 5: the sport's logo for the Sports tab (ESPN's league logos). */
+val League.logoUrl: String get() = when (this) {
+    League.NFL -> "https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png"
+    League.NBA -> "https://a.espncdn.com/i/teamlogos/leagues/500/nba.png"
+    League.WNBA -> "https://a.espncdn.com/i/teamlogos/leagues/500/wnba.png"
+    League.NHL -> "https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png"
+    League.MLB -> "https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png"
+    League.MLS -> "https://a.espncdn.com/i/teamlogos/leagues/500/mls.png"
+    League.NCAAF -> "https://a.espncdn.com/i/espn/misc_logos/500/ncaa_football.png"
+    League.NCAAB, League.NCAAW, League.NCAABASE -> "https://a.espncdn.com/i/espn/misc_logos/500/ncaa.png"
+    League.UFC -> "https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png"
+}
+
+/** The Sports tab's sports, UFC included (SPORTS_ORDER is the team sports). */
+val DIAL_ORDER: List<League> get() = SPORTS_ORDER + League.UFC
 
 /** The Sports tab's order (user, Nov 1 2026). */
 val SPORTS_ORDER = listOf(
@@ -118,7 +136,7 @@ object Espn {
      * ESPN rejects date ranges ("Failed to get events endpoint"), so each day is fetched
      * on its own, all at the same time.
      */
-    suspend fun week(league: League, fromDays: Int = -3, toDays: Int = 3): Map<String, List<Game>> =
+    suspend fun week(league: League, fromDays: Int = -3, toDays: Int = 3): Map<String, List<Game>> = if (league == League.UFC) emptyMap() else
         days(league, (fromDays..toDays).toList()).groupBy { dayKey(it.start) }.also { if (fromDays == -3 && toDays == 3) weeks[league] = it }
 
     /** The last full week fetched for a league (shown straight away when the Sports tab opens again). */

@@ -36,6 +36,7 @@ object SportsCategories {
                 w.contains(" flo college ")
             League.NCAABASE -> w.contains(" flo college ")
             League.MLS -> (w.contains(" mls ") && pk)
+            League.UFC -> w.contains(" ufc ")
         }
     }
 

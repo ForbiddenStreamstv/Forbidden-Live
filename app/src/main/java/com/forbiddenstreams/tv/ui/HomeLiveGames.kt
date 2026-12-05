@@ -39,6 +39,7 @@ import com.forbiddenstreams.tv.sports.FavTeams
 import com.forbiddenstreams.tv.sports.Game
 import com.forbiddenstreams.tv.sports.League
 import com.forbiddenstreams.tv.sports.SPORTS_ORDER
+import com.forbiddenstreams.tv.sports.logoUrl
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -99,7 +100,7 @@ fun LiveGamesRow(games: List<Pair<League, Game>>, onFocusGame: (League, Game) ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 40.dp)) {
                         Box(Modifier.width(4.dp).height(20.dp).background(if (favLeague) Color(0xFFFFC83D) else FS.Green, RoundedCornerShape(2.dp)))
                         Spacer(Modifier.width(10.dp))
-                        Text(l.icon, fontSize = 18.sp)
+                        LeagueLogo(l.logoUrl, l.icon, Modifier.size(24.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(l.label.uppercase(), color = FS.Green, fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1)
                         Spacer(Modifier.width(10.dp))
