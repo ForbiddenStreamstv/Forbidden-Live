@@ -261,6 +261,7 @@ internal fun gameOptions(
     awayFeeds: List<LiveChannel> = emptyList(),
     homeFeeds: List<LiveChannel> = emptyList(),
     espnPlus: LiveChannel? = null,
+    league: League? = null,
 ): List<Pair<String, () -> Unit>> {
     val out = ArrayList<Pair<String, () -> Unit>>()
     // Dec 1: finished games have no stream choices (highlights only).
@@ -273,6 +274,7 @@ internal fun gameOptions(
     val quick by lazy { GameMatcher.networkChannels(g, Session.liveAll.orEmpty(), emptySet()) }
     val events by lazy { GameMatcher.eventChannels(g, Session.liveAll.orEmpty(), emptySet()).map { it.second } }
     fun isPlus(n: String) = n.lowercase(Locale.US).replace(" ", "").let { it.contains("espn+") || it.contains("espnplus") }
+    val used = HashSet<String>()
     fun add(label: String, c: LiveChannel, list: List<LiveChannel>) {
         val q = com.forbiddenstreams.tv.player.StreamQuality.label(context, c.id, c.name)
         out += "$label · ${c.name}" + (q?.let { "   [$it]" } ?: "") to { openChannel(context, list, c) }
@@ -280,8 +282,12 @@ internal fun gameOptions(
     for (net in g.networks.distinct()) {
         val side = g.networkSides[net]
         val who = when (side) { "home" -> g.home; "away" -> g.away; else -> null }
+        val svc = service(net)
         val ch: LiveChannel? = when {
-            isPlus(net) -> espnPlus ?: events.firstOrNull()
+            isPlus(net) -> espnPlus ?: events.firstOrNull { service(catName(it) + " " + it.name) == "ESPN+" } ?: events.firstOrNull()
+            // Dec 5: streaming services (Peacock, Paramount+, Prime …): the playlist's event channel for this game.
+            svc != null -> events.firstOrNull { service(catName(it) + " " + it.name) == svc } ?: (networks ?: quick).firstOrNull { it.first == net }?.second
+                ?: events.firstOrNull()
             else -> (networks ?: quick).firstOrNull { it.first == net }?.second
                 ?: when (side) { "home" -> homeAll.firstOrNull(); "away" -> awayAll.firstOrNull(); else -> null }
         }
@@ -295,16 +301,54 @@ internal fun gameOptions(
         }.orEmpty()
         val badge = if (plus) "E+" else if (who == null) "TV" else ""
         val label = "\u0001$logo\u0001$badge\u0001$net" + (who?.let { "  (${it.nickname.ifBlank { it.displayName }})" } ?: "")
-        if (ch != null) add(label, ch, if (ch in list) list else listOf(ch))
+        if (ch != null) { used += ch.id; add(label, ch, if (ch in list) list else listOf(ch)) }
         else out += "$label  —  not in your playlist" to { toast(context, "$net isn't in your playlist") }
     }
-    // ESPN lists no TV for this game: each team's own stream.
-    if (g.networks.isEmpty()) {
-        awayAll.firstOrNull()?.let { add("\u0001${g.away.logo.orEmpty()}\u0001\u0001${g.away.displayName}", it, team.ifEmpty { awayAll }) }
-        homeAll.firstOrNull()?.let { add("\u0001${g.home.logo.orEmpty()}\u0001\u0001${g.home.displayName}", it, team.ifEmpty { homeAll }) }
-        espnPlus?.let { add("\u0001${it.logo?.takeIf { l -> l.isNotBlank() } ?: "https://a.espncdn.com/i/espn/misc_logos/500/espn_plus.png"}\u0001E+\u0001ESPN+", it, listOf(it)) }
+    // Dec 5: both teams' own streams from the playlist (more for college and soccer), then ESPN+ and the
+    // streaming-service event channels (Peacock, Paramount+, Prime …) that carry this game.
+    val wide = league == League.NCAAF || league == League.NCAAB || league == League.NCAAW || league == League.NCAABASE || league == League.MLS
+    val per = if (wide) 3 else 1
+    for ((t, feeds) in listOf(g.away to awayAll, g.home to homeAll)) {
+        feeds.filter { it.id !in used }.take(per).forEach { c ->
+            used += c.id
+            add("\u0001${t.logo.orEmpty()}\u0001\u0001${t.displayName}", c, team.ifEmpty { feeds })
+        }
+    }
+    espnPlus?.takeIf { it.id !in used }?.let { c ->
+        used += c.id
+        add("\u0001${c.logo?.takeIf { l -> l.isNotBlank() } ?: "https://a.espncdn.com/i/espn/misc_logos/500/espn_plus.png"}\u0001E+\u0001ESPN+", c, listOf(c))
+    }
+    if (wide || g.networks.isEmpty()) events.filter { it.id !in used }.take(if (wide) 6 else 3).forEach { c ->
+        used += c.id
+        val sv = service(catName(c) + " " + c.name) ?: "Event"
+        add("\u0001${c.logo.orEmpty()}\u0001${if (sv == "ESPN+") "E+" else sv.take(2).uppercase(Locale.US)}\u0001$sv", c, listOf(c))
     }
     return out
+}
+
+/** The category name of a channel (for telling which service an event channel belongs to). */
+private fun catName(c: LiveChannel): String = Session.liveCats?.firstOrNull { it.id == c.categoryId }?.name.orEmpty()
+
+/** Streaming service named in a network / channel / category name, or null. */
+private fun service(text: String): String? {
+    val n = " " + text.lowercase(Locale.US).replace("+", " plus ").replace(Regex("[^a-z0-9]+"), " ") + " "
+    return when {
+        n.contains(" espn plus ") || n.contains(" espnplus ") -> "ESPN+"
+        n.contains(" peacock ") -> "Peacock"
+        n.contains(" paramount ") -> "Paramount+"
+        n.contains(" prime ") || n.contains(" amazon ") -> "Prime Video"
+        n.contains(" netflix ") -> "Netflix"
+        n.contains(" apple ") || n.contains(" mls season pass ") -> "Apple TV"
+        n.contains(" dazn ") -> "DAZN"
+        n.contains(" fubo ") -> "Fubo"
+        n.contains(" fox one ") -> "Fox One"
+        n.contains(" victory ") -> "Victory+"
+        n.contains(" flo ") || n.contains(" flosports ") -> "FloSports"
+        n.contains(" youtube ") -> "YouTube"
+        n.contains(" max ") || n.contains(" hbo max ") -> "Max"
+        n.contains(" tubi ") -> "Tubi"
+        else -> null
+    }
 }
 
 private fun openChannel(context: android.content.Context, all: List<LiveChannel>, ch: LiveChannel) {
@@ -644,7 +688,7 @@ fun GameChannelsDialog(league: League, g: Game, onClose: () -> Unit) {
         return
     }
     val options = remember(g.id, match, team, Session.liveAll, networks, wrongTeam) {
-        gameOptions(context, g, match, team, networks, wrongTeam, prepared?.awayFeeds.orEmpty(), prepared?.homeFeeds.orEmpty(), prepared?.espnPlus)
+        gameOptions(context, g, match, team, networks, wrongTeam, prepared?.awayFeeds.orEmpty(), prepared?.homeFeeds.orEmpty(), prepared?.espnPlus, league)
     }
     val tv = g.networks.takeIf { it.isNotEmpty() }?.let { " · TV: ${it.joinToString(", ")}" } ?: ""
     val sub = when {
