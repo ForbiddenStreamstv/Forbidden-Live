@@ -266,63 +266,32 @@ internal fun gameOptions(
     val out = ArrayList<Pair<String, () -> Unit>>()
     // Dec 1: finished games have no stream choices (highlights only).
     if (g.isFinal) return out
-    // Dec 5 ("only have the networks that the game plays on"): one choice per network ESPN lists for the game,
-    // e.g. MSG (Rangers) · Altitude Sports (Avalanche) · ESPN+. Each goes to that network's channel in the
-    // playlist; a team's own network falls back to that team's stream.
-    val awayAll = (awayFeeds + listOfNotNull(m?.away)).distinctBy { it.id }.filter { it.id !in wrongTeam }
-    val homeAll = (homeFeeds + listOfNotNull(m?.home)).distinctBy { it.id }.filter { it.id !in wrongTeam }
-    val quick by lazy { GameMatcher.networkChannels(g, Session.liveAll.orEmpty(), emptySet()) }
-    val events by lazy { GameMatcher.eventChannels(g, Session.liveAll.orEmpty(), emptySet()).map { it.second } }
-    fun isPlus(n: String) = n.lowercase(Locale.US).replace(" ", "").let { it.contains("espn+") || it.contains("espnplus") }
-    val used = HashSet<String>()
+    // Dec 5 ("go back to what we had before, but keep the team streams with logos on top"):
+    // 1) each team's own stream from the playlist's "<League> Teams" group (e.g. USA | NHL Teams), with the team logo;
+    // 2) then the list as before: other team feeds (league packages), ESPN+, the networks, event channels.
+    val teamIds = team.map { it.id }.toHashSet()
+    val awayAll = (listOfNotNull(m?.away) + awayFeeds).distinctBy { it.id }.filter { it.id !in wrongTeam }
+    val homeAll = (listOfNotNull(m?.home) + homeFeeds).distinctBy { it.id }.filter { it.id !in wrongTeam }
+    val taken0 = HashSet<String>()
     fun add(label: String, c: LiveChannel, list: List<LiveChannel>) {
         val q = com.forbiddenstreams.tv.player.StreamQuality.label(context, c.id, c.name)
         out += "$label · ${c.name}" + (q?.let { "   [$it]" } ?: "") to { openChannel(context, list, c) }
     }
-    for (net in g.networks.distinct()) {
-        val side = g.networkSides[net]
-        val who = when (side) { "home" -> g.home; "away" -> g.away; else -> null }
-        val svc = service(net)
-        val ch: LiveChannel? = when {
-            isPlus(net) -> espnPlus ?: events.firstOrNull { service(catName(it) + " " + it.name) == "ESPN+" } ?: events.firstOrNull()
-            // Dec 5: streaming services (Peacock, Paramount+, Prime …): the playlist's event channel for this game.
-            svc != null -> events.firstOrNull { service(catName(it) + " " + it.name) == svc } ?: (networks ?: quick).firstOrNull { it.first == net }?.second
-                ?: events.firstOrNull()
-            else -> (networks ?: quick).firstOrNull { it.first == net }?.second
-                ?: when (side) { "home" -> homeAll.firstOrNull(); "away" -> awayAll.firstOrNull(); else -> null }
-        }
-        val list = when (side) { "home" -> team.ifEmpty { homeAll }; "away" -> team.ifEmpty { awayAll }; else -> emptyList() }
-        // Dec 5: the team's logo for its own network, ESPN's "E" for ESPN+, else the channel's logo.
-        val plus = isPlus(net)
-        val logo = when {
-            who != null -> who.logo
-            plus -> ch?.logo?.takeIf { it.isNotBlank() } ?: "https://a.espncdn.com/i/espn/misc_logos/500/espn_plus.png"
-            else -> ch?.logo
-        }.orEmpty()
-        val badge = if (plus) "E+" else if (who == null) "TV" else ""
-        val label = "\u0001$logo\u0001$badge\u0001$net" + (who?.let { "  (${it.nickname.ifBlank { it.displayName }})" } ?: "")
-        if (ch != null) { used += ch.id; add(label, ch, if (ch in list) list else listOf(ch)) }
-        else out += "$label  —  not in your playlist" to { toast(context, "$net isn't in your playlist") }
-    }
-    // Dec 5: both teams' own streams from the playlist (more for college and soccer), then ESPN+ and the
-    // streaming-service event channels (Peacock, Paramount+, Prime …) that carry this game.
-    val wide = league == League.NCAAF || league == League.NCAAB || league == League.NCAAW || league == League.NCAABASE || league == League.MLS
-    val per = if (wide) 3 else 1
     for ((t, feeds) in listOf(g.away to awayAll, g.home to homeAll)) {
-        feeds.filter { it.id !in used }.take(per).forEach { c ->
-            used += c.id
-            add("\u0001${t.logo.orEmpty()}\u0001\u0001${t.displayName}", c, team.ifEmpty { feeds })
+        feeds.filter { it.id in teamIds }.take(2).forEach { c ->
+            if (taken0.add(c.id)) add("\u0001${t.logo.orEmpty()}\u0001\u0001${t.displayName}", c, team)
         }
     }
-    espnPlus?.takeIf { it.id !in used }?.let { c ->
-        used += c.id
-        add("\u0001${c.logo?.takeIf { l -> l.isNotBlank() } ?: "https://a.espncdn.com/i/espn/misc_logos/500/espn_plus.png"}\u0001E+\u0001ESPN+", c, listOf(c))
-    }
-    if (wide || g.networks.isEmpty()) events.filter { it.id !in used }.take(if (wide) 6 else 3).forEach { c ->
-        used += c.id
-        val sv = service(catName(c) + " " + c.name) ?: "Event"
-        add("\u0001${c.logo.orEmpty()}\u0001${if (sv == "ESPN+") "E+" else sv.take(2).uppercase(Locale.US)}\u0001$sv", c, listOf(c))
-    }
+    val feeds = ArrayList<Triple<String, LiveChannel, List<LiveChannel>>>()
+    for (c in awayAll.take(6)) if (taken0.add(c.id)) feeds += Triple("📺 ${g.away.displayName}", c, team.ifEmpty { awayAll })
+    for (c in homeAll.take(6)) if (taken0.add(c.id)) feeds += Triple("📺 ${g.home.displayName}", c, team.ifEmpty { homeAll })
+    espnPlus?.takeIf { taken0.add(it.id) }?.let { feeds += Triple("⭐ ESPN+", it, listOf(it)) }
+    val used = m?.options.orEmpty().map { it.id }.toSet() + taken0
+    (networks ?: GameMatcher.networkChannels(g, Session.liveAll.orEmpty(), used)).filter { it.second.id !in used }.forEach { (net, c) -> feeds += Triple("📡 $net", c, listOf(c)) }
+    // Streaming-only games (Prime Video, Netflix, …): the provider's event channels for this matchup.
+    val taken = used + feeds.map { it.second.id }
+    GameMatcher.eventChannels(g, Session.liveAll.orEmpty(), taken).forEach { (_, c) -> feeds += Triple("🎟 Event", c, listOf(c)) }
+    for ((label, c, list) in feeds) add(label, c, list)
     return out
 }
 
