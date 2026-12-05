@@ -348,3 +348,26 @@ fun Modifier.forbiddenBackdrop(): Modifier = this.drawWithCache {
         drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)), startY = size.height * 0.55f))
     }
 }
+
+
+/**
+ * Dec 5 ("settings is jumping when scrolling down"): lists inside keep the highlighted line about a
+ * third of the way down and glide to it, instead of snapping when the next line is off screen.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private object PivotScroll : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        if (size >= containerSize) return offset
+        val target = containerSize * 0.32f - size / 2f
+        return offset - target.coerceAtLeast(0f)
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@androidx.compose.runtime.Composable
+fun SmoothScroll(content: @androidx.compose.runtime.Composable () -> Unit) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides PivotScroll, content = content)
+}

@@ -402,7 +402,7 @@ fun SettingsScreen(
                 Text(Fmt.time(now), color = FS.Green, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             }
             Spacer(Modifier.height(14.dp))
-            Row(Modifier.weight(1f).fillMaxWidth()) {
+            Row(Modifier.weight(1f).fillMaxWidth()) { SmoothScroll {
                 // ---- Sections: icon tiles with a live status line ----
                 Column(Modifier.width(380.dp).fillMaxHeight().glass().padding(vertical = 12.dp)) {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
@@ -491,7 +491,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
+            } }
             // ---- Key hints ----
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (inPage) { KeyCap("OK", "change"); KeyCap("◀", "back") } else { KeyCap("OK / ▶", "open"); KeyCap("▲ ▼", "move") }
