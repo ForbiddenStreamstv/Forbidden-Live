@@ -8,6 +8,7 @@ jobs:
   p:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - run: |
           mkdir out && cd out
           UA="Mozilla/5.0"
@@ -29,4 +30,4 @@ jobs:
           done
           ls -la >> info.txt
           cd .. && git config user.name probe && git config user.email probe@users.noreply.github.com
-          git checkout --orphan probe-out && git rm -rqf . && cp -r out/* . && rm -rf out && git add -A && git commit -qm out && git push -qf origin probe-out
+          mv out /tmp/out && git checkout --orphan probe-out && git rm -rqf . && cp -r /tmp/out/* . && git add -A && git commit -qm out && git push -qf origin probe-out
