@@ -283,14 +283,15 @@ internal fun gameOptions(
         }
     }
     val feeds = ArrayList<Triple<String, LiveChannel, List<LiveChannel>>>()
+    // Dec 5: event channels for this matchup right under the team streams.
+    GameMatcher.eventChannels(g, Session.liveAll.orEmpty(), taken0 + wrongTeam).forEach { (_, c) ->
+        if (taken0.add(c.id)) feeds += Triple("🎟 Event", c, listOf(c))
+    }
     for (c in awayAll.take(6)) if (taken0.add(c.id)) feeds += Triple("📺 ${g.away.displayName}", c, team.ifEmpty { awayAll })
     for (c in homeAll.take(6)) if (taken0.add(c.id)) feeds += Triple("📺 ${g.home.displayName}", c, team.ifEmpty { homeAll })
     espnPlus?.takeIf { taken0.add(it.id) }?.let { feeds += Triple("⭐ ESPN+", it, listOf(it)) }
     val used = m?.options.orEmpty().map { it.id }.toSet() + taken0
     (networks ?: GameMatcher.networkChannels(g, Session.liveAll.orEmpty(), used)).filter { it.second.id !in used }.forEach { (net, c) -> feeds += Triple("📡 $net", c, listOf(c)) }
-    // Streaming-only games (Prime Video, Netflix, …): the provider's event channels for this matchup.
-    val taken = used + feeds.map { it.second.id }
-    GameMatcher.eventChannels(g, Session.liveAll.orEmpty(), taken).forEach { (_, c) -> feeds += Triple("🎟 Event", c, listOf(c)) }
     for ((label, c, list) in feeds) add(label, c, list)
     return out
 }
