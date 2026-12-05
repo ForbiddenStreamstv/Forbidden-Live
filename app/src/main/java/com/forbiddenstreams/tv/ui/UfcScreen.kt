@@ -245,7 +245,7 @@ private fun FightRow(e: UfcEvent, f: Fight, mono: FontFamily, onClick: () -> Uni
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Corner(f.red, URed, odds?.redML, odds?.redFav == true, f, left = true, big = main, mono = mono, modifier = Modifier.weight(1f))
-            Column(Modifier.width(150.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(130.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (f.note != null && main) Text("MAIN EVENT", color = UGold, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                 else if (f.note?.contains("Co-Main", true) == true) Text("CO-MAIN", color = UGold, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                 Text(f.weight.uppercase(Locale.US), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, maxLines = 1, textAlign = TextAlign.Center)
@@ -265,28 +265,33 @@ private fun FightRow(e: UfcEvent, f: Fight, mono: FontFamily, onClick: () -> Uni
 /** One side of a fight: picture, name, record, flag, and the moneyline (gold = favorite). */
 @Composable
 private fun Corner(p: Fighter, ring: Color, ml: String?, fav: Boolean, f: Fight, left: Boolean, big: Boolean, mono: FontFamily, modifier: Modifier) {
+    // Dec 5: the picture keeps its size and the text takes what's left, so both fighters always show in full.
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (left) Headshot(p, ring, Modifier.size(if (big) 92.dp else 76.dp))
+        CornerInfo(p, ml, fav, f, left, big, mono, Modifier.weight(1f).padding(horizontal = 12.dp))
+        if (!left) Headshot(p, ring, Modifier.size(if (big) 92.dp else 76.dp))
+    }
+}
+
+@Composable
+private fun CornerInfo(p: Fighter, ml: String?, fav: Boolean, f: Fight, left: Boolean, big: Boolean, mono: FontFamily, modifier: Modifier) {
     val lost = f.isFinal && !p.winner
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (left) Arrangement.Start else Arrangement.End) {
-        val pic = @Composable { Headshot(p, ring, Modifier.size(if (big) 92.dp else 76.dp)) }
-        val info = @Composable {
-            Column(Modifier.padding(horizontal = 12.dp), horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!left && f.isFinal && p.winner) WinTag()
-                    Text(p.name, color = if (lost) FS.TextDim else Color.White, fontSize = if (big) 19.sp else 17.sp, fontWeight = FontWeight.Black,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(if (big) 200.dp else 180.dp),
-                        textAlign = if (left) TextAlign.Start else TextAlign.End)
-                    if (left && f.isFinal && p.winner) WinTag()
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (left) { p.flag?.let { NetImage(it, Modifier.size(width = 20.dp, height = 14.dp)) }; Spacer(Modifier.width(6.dp)) }
-                    Text(listOfNotNull(p.record, p.country).joinToString(" · "), color = FS.TextDim, fontSize = 12.sp, maxLines = 1)
-                    if (!left) { Spacer(Modifier.width(6.dp)); p.flag?.let { NetImage(it, Modifier.size(width = 20.dp, height = 14.dp)) } }
-                }
-                if (ml != null && com.forbiddenstreams.tv.data.AppSettings.showOdds) Text(ml, color = if (fav) Color.Black else Color.White, fontSize = 15.sp, fontFamily = mono,
-                    modifier = Modifier.padding(top = 3.dp).background(if (fav) UGold else Color(0x33FFFFFF), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 1.dp))
-            }
+    Column(modifier, horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!left && f.isFinal && p.winner) WinTag()
+            Text(p.name, color = if (lost) FS.TextDim else Color.White, fontSize = if (big) 19.sp else 17.sp, fontWeight = FontWeight.Black,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = if (big) 21.sp else 19.sp,
+                textAlign = if (left) TextAlign.Start else TextAlign.End, modifier = Modifier.weight(1f, fill = false))
+            if (left && f.isFinal && p.winner) WinTag()
         }
-        if (left) { pic(); info() } else { info(); pic() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (left) { p.flag?.let { NetImage(it, Modifier.size(width = 20.dp, height = 14.dp)) }; Spacer(Modifier.width(6.dp)) }
+            Text(listOfNotNull(p.record, p.country).filter { it.isNotBlank() }.joinToString(" · "), color = FS.TextDim, fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (!left) { Spacer(Modifier.width(6.dp)); p.flag?.let { NetImage(it, Modifier.size(width = 20.dp, height = 14.dp)) } }
+        }
+        if (ml != null && com.forbiddenstreams.tv.data.AppSettings.showOdds) Text(ml, color = if (fav) Color.Black else Color.White, fontSize = 15.sp, fontFamily = mono,
+            modifier = Modifier.padding(top = 3.dp).background(if (fav) UGold else Color(0x33FFFFFF), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 1.dp))
     }
 }
 
