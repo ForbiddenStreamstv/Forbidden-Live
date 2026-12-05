@@ -22,7 +22,7 @@ data class AppUpdate(val build: Int, val url: String, val current: Int)
  * downloads the APK and opens Android's installer.
  */
 object Updater {
-    private const val LATEST = "https://api.github.com/repos/jaytatro/ForbiddenStreamsTV/releases/latest"
+    private const val LATEST = "https://api.github.com/repos/ForbiddenStreamstv/Forbidden-Live/releases/latest"
 
     @Suppress("DEPRECATION")
     fun currentBuild(context: Context): Int = try {

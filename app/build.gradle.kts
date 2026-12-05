@@ -13,8 +13,8 @@ android {
         applicationId = "com.forbiddenstreams.tvnext"
         minSdk = 21
         targetSdk = 35
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionCode = (System.getenv("BUILD_NO") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionName = "1.0." + (System.getenv("BUILD_NO") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
 
     // Fixed key so new versions install over old ones on the TV box.

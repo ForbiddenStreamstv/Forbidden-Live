@@ -18,6 +18,11 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Build number
+        # Dec 5: the app moved to ForbiddenStreamstv/Forbidden-Live; its build numbers carry on from the old repo's 222.
+        run: |
+          if [ "$(echo "$GITHUB_REPOSITORY" | tr 'A-Z' 'a-z')" = "forbiddenstreamstv/forbidden-live" ]; then off=222; else off=0; fi
+          echo "BUILD_NO=$((GITHUB_RUN_NUMBER + off))" >> "$GITHUB_ENV"
       - name: Build APK
         run: |
           chmod +x gradlew
@@ -36,8 +41,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="build-${{ github.run_number }}"
-          if ! out=$(gh release create "$TAG" ForbiddenLive.apk ForbiddenStreamsTV.apk --latest --title "Forbidden Live (build ${{ github.run_number }})" --notes "Install on your Android TV box with the Downloader app: https://github.com/${{ github.repository }}/releases/latest/download/ForbiddenLive.apk" 2>&1); then
+          TAG="build-$BUILD_NO"
+          if ! out=$(gh release create "$TAG" ForbiddenLive.apk ForbiddenStreamsTV.apk --latest --title "Forbidden Live (build $BUILD_NO)" --notes "Install on your Android TV box with the Downloader app: https://github.com/${{ github.repository }}/releases/latest/download/ForbiddenLive.apk" 2>&1); then
             echo "::error::release failed: $out"
             exit 1
           fi
