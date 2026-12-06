@@ -10,24 +10,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          mkdir out && cd out
-          UA="Mozilla/5.0"
-          curl -s -A "$UA" "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard" -o ufc_scoreboard.json
-          curl -s -A "$UA" "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard?dates=20261201-20261231" -o ufc_dec.json
-          EID=$(python3 -c "import json;d=json.load(open('ufc_scoreboard.json'));print(d['events'][0]['id'])" 2>/dev/null)
-          echo "EID=$EID" > info.txt
-          curl -s -A "$UA" "https://site.web.api.espn.com/apis/common/v3/sports/mma/ufc/fightcenter/$EID" -o ufc_fightcenter.json
-          curl -s -A "$UA" "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/$EID/competitions?limit=50" -o ufc_core_comps.json
-          FID=$(python3 -c "import json;d=json.load(open('ufc_scoreboard.json'));print(d['events'][0]['competitions'][0]['id'])" 2>/dev/null)
-          curl -s -A "$UA" "https://sports.core.api.espn.com/v2/sports/mma/leagues/ufc/events/$EID/competitions/$FID/odds" -o ufc_odds.json
-          for u in nfl nba nhl mlb wnba mls ncaa ufc; do
-            for p in "https://a.espncdn.com/i/teamlogos/leagues/500/$u.png" "https://a.espncdn.com/i/leaguelogos/500/$u.png"; do
-              echo "$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" "$p") $p" >> info.txt
-            done
+          mkdir /tmp/out
+          D=$(TZ=America/New_York date +%Y%m%d)
+          for p in basketball/nba hockey/nhl football/nfl basketball/mens-college-basketball football/college-football basketball/womens-college-basketball soccer/usa.1 basketball/wnba baseball/mlb; do
+            curl -s -A Mozilla/5.0 "https://site.api.espn.com/apis/site/v2/sports/$p/scoreboard?dates=$D&limit=400&groups=50" -o /tmp/j.json
+            python3 - "$p" >> /tmp/out/info.txt <<'PY'
+          import json,sys
+          d=json.load(open('/tmp/j.json')); ev=d.get('events',[])
+          st=[e['competitions'][0]['status']['type']['state'] for e in ev]
+          print(sys.argv[1], len(ev), 'live', st.count('in'), [e['shortName'] for e in ev if e['competitions'][0]['status']['type']['state']=='in'][:5])
+          PY
           done
-          for p in "https://a.espncdn.com/redesign/assets/img/icons/ESPN-icon-football-college.png" "https://a.espncdn.com/redesign/assets/img/icons/ESPN-icon-basketball.png" "https://a.espncdn.com/i/teamlogos/ncaa/500/ncaa.png" "https://a.espncdn.com/i/espn/misc_logos/500/ncaa.png" "https://a.espncdn.com/i/espn/misc_logos/500/ncaa_football.png" "https://a.espncdn.com/i/espn/misc_logos/500/ncaa_basketball.png" "https://a.espncdn.com/i/espn/misc_logos/500/ufc.png" "https://a.espncdn.com/i/espn/misc_logos/500/espn_plus.png" "https://a.espncdn.com/i/teamlogos/leagues/500/ncaa.png" "https://a.espncdn.com/i/teamlogos/soccer/500/default-team-logo-500.png" "https://a.espncdn.com/combiner/i?img=/i/teamlogos/leagues/500/ncaaf.png" ; do
-            echo "$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" "$p") $p" >> info.txt
-          done
-          ls -la >> info.txt
-          cd .. && git config user.name probe && git config user.email probe@users.noreply.github.com
-          mv out /tmp/out && git checkout --orphan probe-out && git rm -rqf . && cp -r /tmp/out/* . && git add -A && git commit -qm out && git push -qf origin probe-out
+          echo "D=$D" >> /tmp/out/info.txt
+          git config user.name probe && git config user.email probe@users.noreply.github.com
+          git checkout --orphan probe-out && git rm -rqf . && cp -r /tmp/out/* . && git add -A && git commit -qm out && git push -qf origin probe-out
