@@ -1,0 +1,10 @@
+basketball/nba 0 live 0 []
+hockey/nhl 0 live 0 []
+football/nfl 0 live 0 []
+basketball/mens-college-basketball 121 live 2 ['UCSD @ UCI', 'CSU @ COLO']
+football/college-football 0 live 0 []
+basketball/womens-college-basketball 65 live 1 ['ARIZ @ UNM']
+soccer/usa.1 0 live 0 []
+basketball/wnba 0 live 0 []
+baseball/mlb 0 live 0 []
+D=20261205
