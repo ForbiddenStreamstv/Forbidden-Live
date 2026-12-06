@@ -197,7 +197,8 @@ object Espn {
             val events = j.optJSONArray("events") ?: continue
             for (i in 0 until events.length()) {
                 val ev = events.optJSONObject(i) ?: continue
-                parseGame(ev)?.let { out += it }
+                // Dec 5: one odd game can't wipe out the whole league's list.
+                try { parseGame(ev)?.let { out += it } } catch (e: Exception) { }
             }
         }
         if (!ok) return emptyList()

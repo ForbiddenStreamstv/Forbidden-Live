@@ -55,7 +55,10 @@ fun liveGamesNow(): List<Pair<League, Game>> {
                 coroutineScope {
                     SPORTS_ORDER.map { l ->
                         async {
-                            try { Espn.week(l, 0, 0).values.flatten().filter { it.isLive }.map { l to it } } catch (e: Exception) { emptyList() }
+                            // Dec 5: yesterday too, so late games still show after midnight.
+                            try { Espn.week(l, -1, 0).values.flatten().filter { it.isLive }.map { l to it } } catch (e: Exception) {
+                                try { Espn.week(l, 0, 0).values.flatten().filter { it.isLive }.map { l to it } } catch (x: Exception) { emptyList() }
+                            }
                         }
                     }.awaitAll().flatten()
                 }
