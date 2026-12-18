@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -73,6 +74,8 @@ import com.forbiddenstreams.tv.player.Playback
 import com.forbiddenstreams.tv.player.PlayerHolder
 import com.forbiddenstreams.tv.recording.Recordings
 import com.forbiddenstreams.tv.reminders.Reminders
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -364,8 +367,11 @@ fun GuideView(
     leftOpensCategories: Boolean = false,
     /** Lets the screen around the guide put the cursor in it. */
     focusRequester: FocusRequester? = null,
+    /** Dec 18: the "control room" guide (Live TV tab): big preview + details, filter strip, colored shows, live scores. */
+    controlRoom: Boolean = false,
 ) {
     val context = LocalContext.current
+    val channelsIn = channels
     val src = Session.source ?: return
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -394,6 +400,37 @@ fun GuideView(
     var lrDownAt by remember { mutableLongStateOf(0L) }
     // ▲ on the top channel highlights the DATE strip: ◀ ▶ then change the day.
     var dateMode by remember(group.key) { mutableStateOf(false) }
+    // Dec 18 control room: the strip above the guide (date · filters · group) and the chosen filter.
+    var stripIdx by remember(group.key) { mutableIntStateOf(1) }
+    var filter by remember(group.key) { mutableIntStateOf(0) }
+    var dayPick by remember { mutableStateOf(false) }
+    val liveGames by produceState(emptyList<Pair<com.forbiddenstreams.tv.sports.League, com.forbiddenstreams.tv.sports.Game>>(), controlRoom) {
+        if (!controlRoom) return@produceState
+        while (true) {
+            value = try {
+                kotlinx.coroutines.coroutineScope {
+                    com.forbiddenstreams.tv.sports.SPORTS_ORDER.map { l ->
+                        async {
+                            try { com.forbiddenstreams.tv.sports.Espn.week(l, -1, 0).values.flatten().filter { it.isLive }.map { l to it } } catch (e: Exception) { emptyList() }
+                        }
+                    }.awaitAll().flatten()
+                }
+            } catch (e: Exception) { value }
+            delay(60_000)
+        }
+    }
+    val favIds = remember(group.key, filter) { Prefs(context).favorites }
+    val channels = remember(channelsIn, filter, liveGames, if (filter >= 2) now / 300_000 else 0L) {
+        if (!controlRoom || filter == 0) channelsIn
+        else channelsIn.filter { ch ->
+            val p = Session.cachedEpg(ch)?.firstOrNull { it.isLive() }
+            when (filter) {
+                1 -> ch.id in favIds
+                2 -> (p != null && gameScore(p.title, liveGames) != null) || liveGames.any { (_, g) -> teamNamed(ch.name, g.home) || teamNamed(ch.name, g.away) }
+                else -> kindOf(p?.title.orEmpty(), p?.description.orEmpty(), ch.name) == filter - 1
+            }
+        }
+    }
 
     fun playCh(list: List<LiveChannel>, i: Int) =
         onPlayChannel?.invoke(list, i) ?: playChannels(context, list, i)
@@ -556,6 +593,29 @@ fun GuideView(
                     }
                     return@onPreviewKeyEvent false
                 }
+                if (dateMode && controlRoom) {
+                    when (ne.keyCode) {
+                        AKeyEvent.KEYCODE_DPAD_LEFT -> { if (down) stripIdx = (stripIdx - 1).coerceAtLeast(0); return@onPreviewKeyEvent true }
+                        AKeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) stripIdx = (stripIdx + 1).coerceAtMost(STRIP.size + 1); return@onPreviewKeyEvent true }
+                        AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER, AKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            if (!down) {
+                                when (stripIdx) {
+                                    0 -> dayPick = true
+                                    STRIP.size + 1 -> { dateMode = false; onCategories() }
+                                    else -> {
+                                        filter = stripIdx - 1; dateMode = false; row = 0
+                                        scope.launch { try { listState.scrollToItem(0) } catch (e: Exception) { } }
+                                    }
+                                }
+                            }
+                            okDown = false
+                            return@onPreviewKeyEvent true
+                        }
+                        AKeyEvent.KEYCODE_DPAD_DOWN -> { if (down) dateMode = false; return@onPreviewKeyEvent true }
+                        AKeyEvent.KEYCODE_DPAD_UP -> return@onPreviewKeyEvent true
+                        else -> {}
+                    }
+                }
                 if (dateMode) {
                     when (ne.keyCode) {
                         AKeyEvent.KEYCODE_DPAD_LEFT, AKeyEvent.KEYCODE_DPAD_RIGHT -> {
@@ -587,7 +647,7 @@ fun GuideView(
                         }
                         if (row == 0) {
                             if (overlay) return@onPreviewKeyEvent true
-                            if (down) dateMode = true
+                            if (down) { dateMode = true; stripIdx = filter + 1 }
                             return@onPreviewKeyEvent true
                         }
                         if (down) { row--; keepRowVisible() }
@@ -640,10 +700,13 @@ fun GuideView(
             }
             .focusable(),
     ) {
-        if (!overlay) GuideInfoPanel(curCh, curProg, previewReq, group.title, now) { previewFocused = it }
+        if (controlRoom) ControlInfoPanel(curCh, curProg, previewReq, now, curProg?.let { gameScore(it.title, liveGames) }) { previewFocused = it }
+        else if (!overlay) GuideInfoPanel(curCh, curProg, previewReq, group.title, now) { previewFocused = it }
+        if (controlRoom) FilterStrip(dayStart(dayOffset), dayOffset, filter, if (dateMode) stripIdx else -1, group.title)
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp)) {
             // Nov 16 (user's photo): "‹ Mon, 16 Nov 2026" over the channels, "ON NOW" + bold times over the grid.
             if (overlay) TimeHeader("", ws, we, now, hState, true) { gridWidthPx = it }
+            else if (controlRoom) ControlRuler(ws, we, now, hState) { gridWidthPx = it }
             else GuideHeader(dayStart(dayOffset), dateMode, ws, we, now, hState) { gridWidthPx = it }
             // Nov 15: the TV Guide tab fits 5 channels in the space it has (the player's guide keeps its size).
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -657,11 +720,28 @@ fun GuideView(
                         overlay = overlay,
                         onEpg = { epgTick++ },
                         rowH = rowH,
+                        control = controlRoom,
+                        scoreFor = { t -> gameScore(t, liveGames) },
                     )
                 }
             }
+            if (controlRoom && channels.isEmpty()) Text(
+                "No channels for \"${STRIP[filter]}\" right now · ▲ to pick another filter", color = FS.TextDim, fontSize = 16.sp,
+                modifier = Modifier.align(Alignment.Center))
             }
+            if (controlRoom) GuideKeys()
         }
+    }
+    if (dayPick) {
+        ChoiceDialog(
+            title = "Pick a day",
+            subtitle = null,
+            options = (-3..3).map { d ->
+                val label = when (d) { 0 -> "Today"; -1 -> "Yesterday"; 1 -> "Tomorrow"; else -> java.text.SimpleDateFormat("EEEE, MMM d", java.util.Locale.US).format(java.util.Date(dayStart(d))) }
+                (if (d == dayOffset) "● " else "   ") + label to { dayPick = false; dateMode = false; changeDay(d - dayOffset) }
+            },
+            onDismiss = { dayPick = false },
+        )
     }
 
     menu?.let { (ch, p) ->
@@ -819,9 +899,12 @@ private fun GuideRow(
     overlay: Boolean,
     onEpg: () -> Unit,
     rowH: androidx.compose.ui.unit.Dp = ROW_H.dp,
+    control: Boolean = false,
+    scoreFor: (String) -> String? = { null },
 ) {
     val epg by produceState(Session.cachedEpg(ch), ch.id, Session.guideVersion) { value = Session.epg(ch); onEpg() }
     val cells = remember(epg, ws) { buildCells(epg, ws, we) }
+    if (control) { ControlGuideRow(ch, cells, epg == null, ws, we, now, hState, cursor, playing, rowH, scoreFor); return }
     if (!overlay) { PhotoGuideRow(ch, cells, epg == null, ws, we, now, hState, cursor, playing, rowH); return }
     val shape = RoundedCornerShape(4.dp)
     val rowSel = cursor != null
@@ -997,5 +1080,266 @@ private fun PhotoGuideRow(
                 Box(Modifier.offset(x = widthDp(now - ws)).width(2.dp).fillMaxHeight().background(Color(0xCCFF4040)))
             }
         }
+    }
+}
+
+
+// ------------------------------------------------------------ Dec 18: "control room" guide (Live TV tab)
+
+private val STRIP = listOf("All", "★ Favorites", "● Sports live", "News", "Movies", "Kids")
+private val CR_LIME = Color(0xFF9CFF5A)
+private val CR_RED = Color(0xFFFF3B3B)
+private val CR_GOLD = Color(0xFFFFC83D)
+
+private fun crNorm(s: String) = " " + s.lowercase(java.util.Locale.US).replace(Regex("[^a-z0-9]+"), " ").trim() + " "
+
+/** What kind of show: 1 sport · 2 news · 3 movie · 4 kids · 0 other (from the title, description and channel name). */
+internal fun kindOf(title: String, desc: String, chName: String): Int {
+    val t = crNorm(title); val c = crNorm(chName); val d = crNorm(desc.take(160))
+    fun any(x: String, words: List<String>) = words.any { x.contains(" $it ") }
+    val kidsW = listOf("disney", "disney junior", "nick", "nickelodeon", "nick jr", "cartoon", "boomerang", "baby", "kids", "pbs kids", "universal kids", "babytv")
+    val newsW = listOf("news", "cnn", "msnbc", "cnbc", "newsmax", "bloomberg", "headline", "bbc world", "c span", "cspan")
+    val sportW = listOf("nfl", "nba", "nhl", "mlb", "mls", "wnba", "ncaa", "ncaaf", "ncaab", "ufc", "wwe", "aew", "soccer", "football", "basketball",
+        "hockey", "baseball", "golf", "tennis", "boxing", "racing", "nascar", "f1", "sports", "espn", "espn2", "pregame", "postgame", "redzone",
+        "premier league", "la liga", "serie a", "bundesliga", "champions league", "fs1", "fs2", "tnt sports", "bein")
+    val movieW = listOf("movie", "movies", "cinema", "hbo", "starz", "showtime", "cinemax", "tcm", "amc", "mgm", "epix", "flix", "film")
+    return when {
+        Regex("\\((19|20)\\d\\d\\)").containsMatchIn(title) -> 3
+        any(c, kidsW) || any(t, listOf("kids", "cartoon", "cartoons")) -> 4
+        any(t, newsW) || any(c, newsW) -> 2
+        any(t, sportW) || any(c, sportW) || any(d, listOf("nfl", "nba", "nhl", "mlb", "ncaa")) -> 1
+        any(c, movieW) || d.startsWith(" movie ") -> 3
+        else -> 0
+    }
+}
+
+private fun teamWords(t: com.forbiddenstreams.tv.sports.Team): List<String> =
+    listOfNotNull(t.nickname.takeIf { it.length >= 3 }, t.displayName.takeIf { it.length >= 3 }, t.location.takeIf { it.length >= 4 }).map { crNorm(it) }
+
+internal fun teamNamed(text: String, t: com.forbiddenstreams.tv.sports.Team): Boolean {
+    val n = crNorm(text)
+    return crNorm(t.displayName).let { it.length > 4 && n.contains(it) } || (t.nickname.length >= 4 && n.contains(crNorm(t.nickname)))
+}
+
+/** The live score for a show whose title names both teams of a game on now, e.g. "1–2 2ND". */
+internal fun gameScore(title: String, games: List<Pair<com.forbiddenstreams.tv.sports.League, com.forbiddenstreams.tv.sports.Game>>): String? {
+    if (games.isEmpty() || title.isBlank()) return null
+    val n = crNorm(title)
+    val g = games.firstOrNull { (_, g) -> teamWords(g.away).any { n.contains(it) } && teamWords(g.home).any { n.contains(it) } }?.second ?: return null
+    val per = g.detail.substringAfterLast(" - ", g.detail).uppercase(java.util.Locale.US).trim()
+    return "${g.away.score ?: "0"}–${g.home.score ?: "0"}" + if (per.isNotBlank()) " $per" else ""
+}
+
+private fun kindColor(k: Int): Color? = when (k) {
+    1 -> Color(0xFF6DFF3A); 2 -> Color(0xFF3D8BFF); 3 -> Color(0xFFB26BFF); 4 -> CR_GOLD; else -> null
+}
+
+/** Top of the guide: the live preview with a glow, and the highlighted show in big type. */
+@Composable
+private fun ControlInfoPanel(ch: LiveChannel?, p: Program?, previewReq: FocusRequester, now: Long, score: String?, onPreviewFocus: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val mono = remember { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.share_tech_mono)) }
+    Row(Modifier.fillMaxWidth().height(184.dp).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)) {
+        Box(Modifier.width(310.dp).fillMaxHeight().background(Color.Black, RoundedCornerShape(16.dp))
+            .border(2.dp, CR_LIME, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            if (PlayerHolder.isMiniActive) MiniPlayer(
+                306.dp, focusable = true,
+                cardModifier = Modifier.focusRequester(previewReq).onFocusChanged { onPreviewFocus(it.isFocused) },
+            ) else Box(Modifier.size(width = 160.dp, height = 90.dp), contentAlignment = Alignment.Center) { NetImage(ch?.logo, Modifier.fillMaxSize()) }
+            if (p != null && p.isLive(now)) Text("● LIVE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(CR_RED, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+            if (score != null) Text(score, color = CR_LIME, fontSize = 18.sp, fontFamily = mono,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp).background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 2.dp))
+        }
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+            if (ch != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(width = 40.dp, height = 28.dp).background(Color(0x22FFFFFF), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                    NetImage(ch.logo, Modifier.size(width = 36.dp, height = 24.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("${ch.num} · ${ch.name}".uppercase(java.util.Locale.US), color = CR_LIME, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                val q = remember(ch.id) { com.forbiddenstreams.tv.player.StreamQuality.label(context, ch.id, ch.name) }
+                if (q != null) { Spacer(Modifier.width(8.dp)); CrChip(q, CR_LIME) }
+                if (ch.hasArchive) { Spacer(Modifier.width(6.dp)); CrChip("⟲ CATCH-UP", Color.White) }
+            }
+            Text(p?.title ?: ch?.name ?: "", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            if (p != null) {
+                val k = kindOf(p.title, p.description, ch?.name.orEmpty())
+                Text(Fmt.range(p.start, p.end) + when (k) { 1 -> "  ·  Sports"; 2 -> "  ·  News"; 3 -> "  ·  Movie"; 4 -> "  ·  Kids"; else -> "" },
+                    color = Color(0xFFCFE8C6), fontSize = 14.sp)
+                if (p.isLive(now)) {
+                    val f = ((now - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(320.dp).height(6.dp).background(Color(0xFF16261A), RoundedCornerShape(3.dp))) {
+                            Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF2E7D1A), CR_LIME)), RoundedCornerShape(3.dp)))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text("${(f * 100).toInt()}% · ${((p.end - now) / 60_000).coerceAtLeast(0)} min left", color = FS.TextDim, fontSize = 12.sp)
+                    }
+                }
+                if (p.description.isNotBlank()) Text(p.description, color = Color(0xFFA9C3A3), fontSize = 13.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                val next = remember(ch?.id, p.start) { ch?.let { c -> Session.cachedEpg(c)?.filter { it.start >= p.end }?.minByOrNull { it.start } } }
+                if (next != null) Row(Modifier.padding(top = 3.dp)) {
+                    Text("Up next  ", color = Color.White, fontSize = 13.sp)
+                    Text(Fmt.time(next.start), color = CR_GOLD, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("  ${next.title}", color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else if (ch != null) Text("No information", color = FS.TextDim, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun CrChip(text: String, color: Color) {
+    Text(text, color = color, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1,
+        modifier = Modifier.border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
+}
+
+/** The strip above the guide: day · filters · group, and the clock. ▲ from the top channel moves into it. */
+@Composable
+private fun FilterStrip(day: Long, dayOffset: Int, filter: Int, focusIdx: Int, groupTitle: String) {
+    val mono = remember { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.share_tech_mono)) }
+    val clock by produceState(System.currentTimeMillis()) { while (true) { value = System.currentTimeMillis(); delay(1_000L - value % 1_000L) } }
+    Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        @Composable
+        fun pill(i: Int, text: String, on: Boolean) {
+            val f = focusIdx == i
+            Text(text, color = if (on || f) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, maxLines = 1,
+                modifier = Modifier.padding(end = 8.dp)
+                    .background(when { f -> Color.White; on -> FS.Green; else -> Color(0xCC070D08) }, RoundedCornerShape(50))
+                    .border(if (f) 2.dp else 1.dp, if (f) FS.Green else Color(0xFF1C2E20), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 5.dp))
+        }
+        val dayLabel = when (dayOffset) { 0 -> "Today"; -1 -> "Yesterday"; 1 -> "Tomorrow"; else -> java.text.SimpleDateFormat("EEE, MMM d", java.util.Locale.US).format(java.util.Date(day)) }
+        pill(0, "📅 $dayLabel ▾", false)
+        STRIP.forEachIndexed { i, t -> pill(i + 1, t, filter == i) }
+        pill(STRIP.size + 1, "Group: $groupTitle ▾", false)
+        Spacer(Modifier.weight(1f))
+        Text(Fmt.time(clock), color = CR_LIME, fontSize = 20.sp, fontFamily = mono, maxLines = 1)
+    }
+}
+
+/** Times across the top (lime, mono) with the red NOW tag. */
+@Composable
+private fun ControlRuler(ws: Long, we: Long, now: Long, hState: ScrollState, onWidth: (Int) -> Unit) {
+    val mono = remember { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.share_tech_mono)) }
+    Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("CHANNELS", color = FS.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp,
+            modifier = Modifier.width(GUIDE_CH_COL.dp).padding(start = 12.dp))
+        Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { onWidth(it.width) }.horizontalScroll(hState, enabled = false)) {
+            Box(Modifier.width(widthDp(we - ws)).fillMaxHeight()) {
+                var t = ws
+                while (t < we) {
+                    Box(Modifier.offset(x = widthDp(t - ws)).width(1.dp).fillMaxHeight().background(Color(0xFF1C2E20)))
+                    Text(Fmt.time(t), color = CR_LIME, fontSize = 15.sp, fontFamily = mono,
+                        modifier = Modifier.offset(x = widthDp(t - ws) + 8.dp).align(Alignment.CenterStart))
+                    t += 30 * MIN
+                }
+                if (now in ws until we) Text("NOW", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+                    modifier = Modifier.offset(x = (widthDp(now - ws) - 16.dp).coerceAtLeast(0.dp)).align(Alignment.BottomStart)
+                        .background(CR_RED, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp))
+            }
+        }
+    }
+}
+
+/** One channel: number, logo, name, ★ — then its shows with a colored edge, live progress fill and live scores. */
+@Composable
+private fun ControlGuideRow(
+    ch: LiveChannel, cells: List<Cell>, loading: Boolean, ws: Long, we: Long, now: Long, hState: ScrollState,
+    cursor: Long?, playing: Boolean, rowH: androidx.compose.ui.unit.Dp, scoreFor: (String) -> String?,
+) {
+    val context = LocalContext.current
+    val mono = remember { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.share_tech_mono)) }
+    val rowSel = cursor != null
+    val density = LocalDensity.current
+    val scrolledDp = with(density) { hState.value.toDp() }
+    val tile = RoundedCornerShape(10.dp)
+    val isFav = remember(ch.id) { ch.id in Prefs(context).favorites }
+    Row(Modifier.fillMaxWidth().height(rowH).padding(vertical = 2.dp)) {
+        Row(
+            Modifier.width(GUIDE_CH_COL.dp).fillMaxHeight().padding(end = 4.dp)
+                .background(if (rowSel) Color(0xFF12301B) else Color(0x14FFFFFF), tile)
+                .border(if (rowSel) 2.dp else 1.dp, if (rowSel) FS.Green else Color(0x101C2E20), tile)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("${ch.num}", color = if (playing) CR_RED else Color(0xFF6F8F6A), fontSize = 12.sp, fontFamily = mono, maxLines = 1,
+                modifier = Modifier.width(38.dp))
+            Box(Modifier.size(width = 46.dp, height = (rowH - 18.dp).coerceIn(20.dp, 34.dp)).background(Color(0xFF1B2A1E), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center) { NetImage(ch.logo, Modifier.fillMaxSize().padding(2.dp)) }
+            Spacer(Modifier.width(8.dp))
+            Text(ch.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, lineHeight = 15.sp,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (playing) GText("▶", color = FS.Green, fontSize = 13.sp)
+            if (isFav) Text("★", color = CR_GOLD, fontSize = 14.sp)
+        }
+        Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hState, enabled = false)) {
+            Row(Modifier.width(widthDp(we - ws)).fillMaxHeight()) {
+                cells.forEach { cell ->
+                    val p = cell.program
+                    val live = now >= cell.start && now < cell.end
+                    val past = cell.end <= now
+                    val sel = cursor != null && cursor >= cell.start && cursor < cell.end
+                    val startDp = widthDp(cell.start - ws)
+                    val endDp = widthDp(cell.end - ws)
+                    val shift = if (startDp < scrolledDp && endDp > scrolledDp) minOf(scrolledDp - startDp, (endDp - startDp - 8.dp).coerceAtLeast(0.dp)) else 0.dp
+                    val catchup = past && inArchive(ch, cell.start) && (p == null || p.hasArchive || ch.hasArchive)
+                    val kc = p?.let { kindColor(kindOf(it.title, it.description, ch.name)) }
+                    val score = if (live && p != null) scoreFor(p.title) else null
+                    Box(
+                        Modifier.width(widthDp(cell.end - cell.start)).fillMaxHeight().padding(start = shift).padding(horizontal = 2.dp)
+                            .clip(tile)
+                            .background(when { sel -> Color(0xFF1A3A1F); live -> Color(0xFF132317); rowSel -> Color(0x1AFFFFFF); else -> Color(0xFF0D150F) })
+                            .border(if (sel) 2.5.dp else 1.dp, if (sel) FS.Green else Color(0xFF1C2E20), tile),
+                    ) {
+                        // How far the show is: a faint green fill.
+                        if (live) {
+                            val f = ((now - cell.start).toFloat() / (cell.end - cell.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(Color(0x1A6DFF3A)))
+                        }
+                        if (kc != null) Box(Modifier.width(4.dp).fillMaxHeight().background(kc))
+                        Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 8.dp), verticalArrangement = Arrangement.Center) {
+                            val playingBack = PlayerHolder.current?.let { it.playbackOf == ch.id && it.progStart == cell.start } == true
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (playingBack) Text("▶ ", color = FS.Green, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                                Text(
+                                    p?.title ?: if (loading) "…" else if (catchup) "${ch.name} · ${Fmt.time(cell.start)}" else "No information",
+                                    color = if (past && !sel) FS.TextDim else Color.White,
+                                    fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (score != null) Text(score, color = Color.White, fontSize = 11.sp, fontFamily = mono, maxLines = 1,
+                                    modifier = Modifier.padding(start = 6.dp).background(CR_RED, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp))
+                                if (catchup || (live && ch.hasArchive)) Text(" ⟲", color = CR_LIME, fontSize = 12.sp)
+                            }
+                            if (p != null && rowH >= 46.dp) Text(Fmt.range(p.start, p.end), color = Color(0xFF8FA58A), fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            if (now in ws until we) {
+                Box(Modifier.offset(x = widthDp(now - ws) - 1.dp).width(3.dp).fillMaxHeight().background(Color(0x55FF3B3B)))
+                Box(Modifier.offset(x = widthDp(now - ws)).width(2.dp).fillMaxHeight().background(CR_RED))
+            }
+        }
+    }
+}
+
+/** The remote keys, along the bottom. */
+@Composable
+private fun GuideKeys() {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf("OK" to "watch", "◀" to "categories", "hold ◀" to "back in time", "▶" to "next show", "▲" to "day · filters", "hold OK" to "record · remind · ★")
+            .forEach { (k, t) ->
+                Text(k, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.background(FS.Green, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp))
+                Text(" $t", color = Color(0xFFA9C3A3), fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
+            }
     }
 }

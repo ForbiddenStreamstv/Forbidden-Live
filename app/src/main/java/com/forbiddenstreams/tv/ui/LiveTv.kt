@@ -238,6 +238,7 @@ fun LiveTvTab() {
                             },
                             leftOpensCategories = true,
                             onPlayChannel = { l, i -> playChannels(context, l, i) },
+                            controlRoom = true,
                         )
                     }
                 }
