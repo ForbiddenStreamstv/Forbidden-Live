@@ -1332,16 +1332,23 @@ private fun ControlGuideRow(
     }
 }
 
-/** The remote keys, along the bottom. */
+/**
+ * The remote keys, along the bottom: one line, fixed height, never wraps (Dec 18: wrapping letter by letter when
+ * the categories were open pushed the channel rows off the screen). Fewer hints when the guide is narrow.
+ */
 @Composable
 private fun GuideKeys() {
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf("◀" to "categories", "hold ◀" to "shows that already played", "▶" to "later shows", "▲ ▼" to "channels",
-            "▲ on top channel" to "change day", "OK" to "watch", "hold OK" to "record · remind · ★")
-            .forEach { (k, t) ->
-                Text(k, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Black,
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(24.dp).padding(top = 4.dp)
+        .then(androidx.compose.ui.Modifier.clip(androidx.compose.ui.graphics.RectangleShape))) {
+        val all = listOf("◀" to "categories", "hold ◀" to "earlier shows", "▶" to "later shows", "▲ top" to "change day",
+            "OK" to "watch", "hold OK" to "record · remind · ★")
+        val keys = if (maxWidth < 700.dp) all.filterIndexed { i, _ -> i in listOf(0, 1, 2, 4) } else all
+        Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState(), enabled = false), verticalAlignment = Alignment.CenterVertically) {
+            keys.forEach { (k, t) ->
+                Text(k, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
                     modifier = Modifier.background(FS.Green, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp))
-                Text(" $t", color = Color(0xFFA9C3A3), fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
+                Text(" $t", color = Color(0xFFA9C3A3), fontSize = 12.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 14.dp))
             }
+        }
     }
 }
