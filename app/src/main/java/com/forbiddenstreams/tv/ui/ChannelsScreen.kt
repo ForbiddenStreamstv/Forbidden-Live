@@ -729,7 +729,8 @@ fun GuideView(
                 "No channels for \"${STRIP[filter]}\" right now · ▲ to pick another filter", color = FS.TextDim, fontSize = 16.sp,
                 modifier = Modifier.align(Alignment.Center))
             }
-            if (controlRoom) GuideKeys()
+            // Dec 18: how to move around, along the bottom of the guide.
+            if (!overlay) GuideKeys()
         }
     }
     if (dayPick) {
@@ -1335,7 +1336,8 @@ private fun ControlGuideRow(
 @Composable
 private fun GuideKeys() {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf("OK" to "watch", "◀" to "categories", "hold ◀" to "back in time", "▶" to "next show", "▲" to "day · filters", "hold OK" to "record · remind · ★")
+        listOf("◀" to "categories", "hold ◀" to "shows that already played", "▶" to "later shows", "▲ ▼" to "channels",
+            "▲ on top channel" to "change day", "OK" to "watch", "hold OK" to "record · remind · ★")
             .forEach { (k, t) ->
                 Text(k, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Black,
                     modifier = Modifier.background(FS.Green, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp))
