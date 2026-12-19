@@ -85,10 +85,13 @@ fun LiveTvTab() {
     var guideFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(chQuery) { if (chQuery.trim().length >= 2) { delay(300); shown = Group.Search } }
-    LaunchedEffect(pending) {
+    // Dec 18 ("a highlighted category should show its channels on the right"): switch quickly, and keyed on the
+    // category itself so moving back to one you were just on still switches.
+    var pendingTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(pending?.key, pendingTick) {
         val g = pending ?: return@LaunchedEffect
-        delay(300) // smooth while scrolling through the categories
-        shown = g
+        delay(120) // smooth while scrolling through the categories
+        if (shown?.key != g.key) shown = g
     }
 
     // Smooth slide: the list's width and fade animate; it leaves the screen once fully closed.
@@ -163,7 +166,7 @@ fun LiveTvTab() {
                                 selected = g.key == picked?.key,
                                 onClick = { pick(g) },
                                 onLongClick = { if (g is Group.Cat) hideAsk = g },
-                                modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused && listOpen) pending = g }
+                                modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) { pending = g; pendingTick++ } }
                                     .then(if (i == selIndex) Modifier.focusRequester(selReq) else Modifier)
                                     .then(if (i == 0) Modifier.focusRequester(topReq) else Modifier)
                                     // ▶ on a category does the same as OK; ▼ on the last one goes back to the top.
