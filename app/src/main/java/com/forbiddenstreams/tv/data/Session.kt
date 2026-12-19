@@ -130,7 +130,7 @@ object Session {
                 liveCats = cats
                 liveAll = all
                 liveError = null
-                epgCache.clear()
+                // Dec 18: guides already loaded stay (same channels by id); they still refresh after 15 minutes.
                 scope.launch {
                     try { withContext(Dispatchers.IO) { save(context, cats, all) } } catch (e: Exception) { }
                     importPastGuide(context)
@@ -178,8 +178,14 @@ object Session {
                     if (!done.add(ch.id)) return
                     val past = progs.filter { it.start <= now }.map { it.copy(hasArchive = true) }
                     if (past.isEmpty()) return
-                    val current = epgCache[ch.id]?.second.orEmpty().filter { it.end > now - 3_600_000L }
-                    withHistory(ch.id, (past.filter { p -> current.none { it.start < p.end && it.end > p.start } } + current).sortedBy { it.start })
+                    val cached = epgCache[ch.id]
+                    val current = cached?.second.orEmpty().filter { it.end > now - 3_600_000L }
+                    val merged = withHistory(ch.id, (past.filter { p -> current.none { it.start < p.end && it.end > p.start } } + current).sortedBy { it.start })
+                    // Dec 18: add the past shows to a guide already on screen instead of throwing it away.
+                    if (cached != null) {
+                        val keep = cached.second.filter { o -> merged.none { it.start < o.end && it.end > o.start } }
+                        epgCache[ch.id] = cached.first to (merged + keep).sortedBy { it.start }
+                    }
                     n++
                 }
                 for ((k, progs) in map) byEpg[k]?.forEach { save(it, progs) }
@@ -187,7 +193,7 @@ object Session {
                 sp.edit().putLong("past_guide_at", now).apply()
                 AppSettings.set("epg_status", "EPG updated for $n of ${arch.size} catch-up channels on " +
                     java.text.SimpleDateFormat("M/d/yyyy h:mm a", java.util.Locale.US).format(java.util.Date(now)))
-                if (n > 0) { epgCache.clear(); withContext(Dispatchers.Main) { guideVersion++ } }
+                if (n > 0) withContext(Dispatchers.Main) { guideVersion++ }
             } catch (e: Exception) {
                 // No XMLTV on this provider: the hour-by-hour list still works.
                 AppSettings.set("epg_status", "Last update failed: ${e.message ?: "no answer"}")
