@@ -452,7 +452,7 @@ fun GuideView(
      * Scroll so [t] sits in the middle of the grid — or, in the Live TV tab (Nov 16, like the user's photo),
      * a little right of the channel names (25 %, Nov 16: "move the live channels and live line over a little more").
      */
-    fun centerOn(t: Long): Int = (px(t - ws) - (gridWidthPx * (if (overlay) 0.5f else 0.25f)).toInt()).coerceAtLeast(0)
+    fun centerOn(t: Long): Int = (px(t - ws) - (gridWidthPx * (if (overlay) 0.5f else 0.33f)).toInt()).coerceAtLeast(0)
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -464,7 +464,7 @@ fun GuideView(
                 cursor = now
                 if (gridWidthPx > 0) {
                     val x = px(now - ws) - hState.value
-                    if (x < 0 || x > gridWidthPx * (if (overlay) 0.8f else 0.55f)) {
+                    if (x < 0 || x > gridWidthPx * (if (overlay) 0.8f else 0.63f)) {
                         hState.animateScrollTo(centerOn(now))
                     }
                 }
