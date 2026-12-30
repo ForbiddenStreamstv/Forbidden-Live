@@ -129,8 +129,6 @@ class PlayerActivity : ComponentActivity() {
                 infoVisible = v == android.view.View.VISIBLE
             })
         }
-        // Dec 29: the player is rebuilt with the software audio decoder for channels with Dolby sound.
-        PlayerHolder.onRebuilt = { p -> if (::view.isInitialized && view.player != null) view.player = p }
 
         view.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
             setKeyTimeIncrement(com.forbiddenstreams.tv.data.AppSettings.skipSec * 1000L)
@@ -829,7 +827,6 @@ class PlayerActivity : ComponentActivity() {
         com.forbiddenstreams.tv.ui.MultiView.clear()
         PlayerHolder.existingPlayer()?.volume = 1f
         if (::view.isInitialized) view.player = null
-        PlayerHolder.onRebuilt = null
         PlayerHolder.fullScreen = false
         super.onDestroy()
     }

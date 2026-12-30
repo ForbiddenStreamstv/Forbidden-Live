@@ -224,22 +224,6 @@ object PlayerHolder {
         player(context)
     }
     private var nextVod = false
-    /** Live channels whose sound needs the software audio decoder (found at play time). */
-    private val softAudio = java.util.Collections.synchronizedSet(HashSet<String>())
-
-    /** The full-screen player re-attaches here when the shared player is rebuilt. */
-    var onRebuilt: ((ExoPlayer) -> Unit)? = null
-
-    private fun reloadCurrent(context: Context) {
-        val item = current ?: return
-        ensureKind(context, vod = true)
-        val p = player(context)
-        onRebuilt?.invoke(p)
-        p.volume = 1f
-        p.setMediaItem(MediaItem.fromUri(item.url))
-        p.prepare()
-        p.playWhenReady = true
-    }
 
     /** Settings › Playback changed: the player is rebuilt with the new settings at the next channel/video. */
     private var stale = false
@@ -280,21 +264,7 @@ object PlayerHolder {
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) = updateQuality(p)
-            override fun onTracksChanged(tracks: Tracks) {
-                updateQuality(p)
-                // Dec 29 ("no sound in sports"): sports feeds often carry Dolby AC3 / E-AC3 sound that the plain
-                // channel player can't play on many boxes (video, no sound). Then this channel switches to the
-                // player with the built-in software audio decoder.
-                val item = current ?: return
-                if (!item.live || exoVod) return
-                val audio = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
-                if (audio.isEmpty()) return
-                val playable = audio.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
-                if (playable) return
-                val ctx = appContext ?: return
-                softAudio.add(item.url)
-                handler.post { if (current?.url == item.url) reloadCurrent(ctx) }
-            }
+            override fun onTracksChanged(tracks: Tracks) = updateQuality(p)
         })
         exo = p
         return p
@@ -495,7 +465,7 @@ object PlayerHolder {
     private fun load(context: Context) {
         saveProgress()
         val item = items[index]
-        ensureKind(context, vod = !item.live || item.url in softAudio)
+        ensureKind(context, vod = !item.live)
         val p = player(context)
         error = null
         quality = null
