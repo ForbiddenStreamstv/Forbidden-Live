@@ -290,7 +290,15 @@ object PlayerHolder {
                 val audio = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
                 if (audio.isEmpty()) return
                 val playable = audio.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }
-                if (playable) return
+                // Dec 29 (still silent): a Dolby / DTS track can count as "playable" because it would be sent to the
+                // TV untouched (passthrough), and many TV / soundbar setups then stay silent. Unless Passthrough is on,
+                // those are decoded in the app instead.
+                val dolby = audio.any { g -> (0 until g.length).any { i ->
+                    (g.getTrackFormat(i).sampleMimeType ?: "").lowercase(Locale.US).let { m ->
+                        m.contains("ac3") || m.contains("eac3") || m.contains("dts") || m.contains("true-hd") || m.contains("ac4")
+                    }
+                } }
+                if (playable && !(dolby && !com.forbiddenstreams.tv.data.AppSettings.passthrough)) return
                 val ctx = appContext ?: return
                 softAudio.add(item.url)
                 handler.post { if (current?.url == item.url) reloadCurrent(ctx) }
