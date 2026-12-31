@@ -228,7 +228,12 @@ class PlayerActivity : ComponentActivity() {
                                         Text("${ch.num}", color = FS.Green, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                                         Spacer(Modifier.width(12.dp))
                                     }
-                                    Text(item.title, color = FS.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    // Dec 31: long event names ("NHL Game Pass 01: Penguins @ Senators …") get smaller type and
+                                    // a second line instead of being cut off.
+                                    val tl = item.title.length
+                                    Text(item.title, color = FS.Text, fontSize = when { tl <= 30 -> 26.sp; tl <= 48 -> 22.sp; else -> 19.sp },
+                                        lineHeight = when { tl <= 30 -> 30.sp; tl <= 48 -> 25.sp; else -> 22.sp },
+                                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 }
                                 val next = epg?.firstOrNull { prog != null && it.start >= prog.end }
                                 val what = prog?.let { "${it.title}   ${Fmt.range(it.start, it.end)}" + (next?.let { n -> "     Next: ${n.title}" } ?: "") } ?: item.subtitle
